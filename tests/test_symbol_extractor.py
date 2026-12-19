@@ -395,3 +395,14 @@ def gamma():
         symbol.name
         for symbol in result.symbols
     ] == ["alpha", "Beta", "gamma"]
+
+
+def test_deeply_nested_syntax_tree_avoids_recursion_error(extractor, parser):
+    depth = 1200
+    expr = ("(" * depth) + "1" + (")" * depth)
+    source = f"import os\nx = {expr}\ndef after():\n    return x\n"
+
+    result = extract(source, extractor, parser)
+
+    assert [s.name for s in result.symbols] == ["after"]
+    assert [i.statement for i in result.imports] == ["import os"]

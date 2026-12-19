@@ -4,15 +4,22 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Sequence
 
-from app.analysis.import_resolver import PythonImportResolver, StaticManifestLoader
+from app.analysis.import_resolver import (
+    FileImportResolution,
+    PythonImportResolver,
+    StaticManifestLoader,
+)
 from app.analysis.models import (
+    CyclicDependencyComponent,
     DependencyAnalysisError,
     DependencyAnalysisResult,
     DependencyEdge,
     DependencyGraph,
     DependencyKind,
     DependencyNode,
+    DependencyStatistics,
     DiscoveredModule,
+    ExternalPackageDependency,
     ModuleDiscoveryError,
     ModuleDiscoveryResult,
     ResolutionStatus,
@@ -113,8 +120,7 @@ class DependencyAnalyzer:
             discovery=discovery,
         )
 
-        all_resolved: list[ResolvedImport] = []
-        all_unresolved: list[UnresolvedImport] = []
+        file_resolutions: list[FileImportResolution] = []
         analyzed_files: list[str] = []
         total_symbols = 0
 
@@ -138,6 +144,35 @@ class DependencyAnalyzer:
                 parse_result=parse_result,
             )
             analyzed_files.append(rel_path)
+            file_resolutions.append(file_resolution)
+
+        return self.analyze_from_results(
+            discovery=discovery,
+            file_resolutions=file_resolutions,
+            external_packages=external_packages,
+            analyzed_files=analyzed_files,
+            skipped_files=skipped_files,
+            total_symbols=total_symbols,
+        )
+
+    def analyze_from_results(
+        self,
+        discovery: ModuleDiscoveryResult,
+        file_resolutions: Sequence[FileImportResolution],
+        external_packages: Sequence[ExternalPackageDependency] = (),
+        analyzed_files: Sequence[str] | None = None,
+        skipped_files: Sequence[str] = (),
+        total_symbols: int = 0,
+    ) -> DependencyAnalysisResult:
+        """
+        Aggregate pre-computed discovery and import-resolution outputs into a
+        complete DependencyAnalysisResult including graph, cycles, self-imports,
+        and statistics.
+        """
+        all_resolved: list[ResolvedImport] = []
+        all_unresolved: list[UnresolvedImport] = []
+
+        for file_resolution in file_resolutions:
             all_resolved.extend(file_resolution.resolved_imports)
             all_unresolved.extend(file_resolution.unresolved_imports)
 
@@ -150,6 +185,7 @@ class DependencyAnalyzer:
                     r.start_byte,
                     r.target_module,
                     r.dependency_kind.value,
+                    r.status.value,
                 ),
             )
         )
@@ -166,10 +202,51 @@ class DependencyAnalyzer:
             )
         )
 
+        if analyzed_files is None:
+            sorted_analyzed = tuple(
+                sorted({res.source_file for res in file_resolutions})
+            )
+        else:
+            sorted_analyzed = tuple(sorted(set(analyzed_files)))
+
+        sorted_skipped = tuple(sorted(set(skipped_files)))
+        unique_packages = {
+            (
+                dep.distribution_name,
+                dep.raw_name,
+                dep.specifier,
+                dep.source_manifest,
+            ): dep
+            for dep in external_packages
+        }
+        sorted_packages = tuple(
+            sorted(
+                unique_packages.values(),
+                key=lambda d: (
+                    d.distribution_name,
+                    d.source_manifest,
+                    d.raw_name,
+                    d.specifier or "",
+                ),
+            )
+        )
+
         graph = self._build_dependency_graph(
             discovery=discovery,
-            analyzed_files=analyzed_files,
+            analyzed_files=sorted_analyzed,
             resolved_imports=sorted_resolved,
+        )
+        cyclic_components = self.detect_cyclic_components(graph)
+        self_imports = self._collect_self_imports(graph)
+        statistics = self._compute_statistics(
+            discovery=discovery,
+            graph=graph,
+            resolved_imports=sorted_resolved,
+            unresolved_imports=sorted_unresolved,
+            analyzed_files=sorted_analyzed,
+            skipped_files=sorted_skipped,
+            cyclic_components=cyclic_components,
+            self_imports=self_imports,
         )
 
         return DependencyAnalysisResult(
@@ -177,11 +254,14 @@ class DependencyAnalyzer:
             module_discovery=discovery,
             resolved_imports=sorted_resolved,
             unresolved_imports=sorted_unresolved,
-            external_packages=external_packages,
+            external_packages=sorted_packages,
             graph=graph,
-            analyzed_files=tuple(analyzed_files),
-            skipped_files=tuple(skipped_files),
+            analyzed_files=sorted_analyzed,
+            skipped_files=sorted_skipped,
             total_symbols=total_symbols,
+            cyclic_components=cyclic_components,
+            self_imports=self_imports,
+            statistics=statistics,
         )
 
     # --------------------------------------------------------
@@ -426,4 +506,248 @@ class DependencyAnalyzer:
                 metadata=metadata,
             )
         return target_id
+
+    # --------------------------------------------------------
+    # Cycle Detection, Self-Imports & Statistics
+    # --------------------------------------------------------
+
+    @staticmethod
+    def detect_cyclic_components(
+        graph: DependencyGraph,
+    ) -> tuple[CyclicDependencyComponent, ...]:
+        """
+        Identify strongly connected components (2+ nodes) in the internal
+        resolved dependency graph using iterative Tarjan's algorithm.
+
+        External, standard-library, unresolved, ambiguous, and dynamic edges are
+        excluded. Direct self-loops are reported separately in `self_imports`
+        unless the node also belongs to a multi-node cycle.
+        """
+        internal_nodes: set[str] = {
+            node.node_id
+            for node in graph.nodes
+            if node.is_internal and node.dependency_kind == DependencyKind.INTERNAL
+        }
+        internal_adj: dict[str, set[str]] = {
+            node_id: set() for node_id in internal_nodes
+        }
+
+        for edge in graph.edges:
+            if (
+                edge.dependency_kind != DependencyKind.INTERNAL
+                or edge.resolution_status != ResolutionStatus.RESOLVED
+                or edge.source_id == edge.target_id
+            ):
+                continue
+            if edge.source_id in internal_nodes and edge.target_id in internal_nodes:
+                internal_adj[edge.source_id].add(edge.target_id)
+
+        sorted_adj: dict[str, list[str]] = {
+            node_id: sorted(neighbors) for node_id, neighbors in internal_adj.items()
+        }
+
+        index_counter = 0
+        indices: dict[str, int] = {}
+        lowlink: dict[str, int] = {}
+        on_stack: set[str] = set()
+        tarjan_stack: list[str] = []
+        sccs: list[tuple[str, ...]] = []
+
+        for start_node in sorted(internal_nodes):
+            if start_node in indices:
+                continue
+
+            indices[start_node] = index_counter
+            lowlink[start_node] = index_counter
+            index_counter += 1
+            tarjan_stack.append(start_node)
+            on_stack.add(start_node)
+
+            # Explicit call stack frames: (node_id, next_neighbor_index)
+            call_stack: list[tuple[str, int]] = [(start_node, 0)]
+
+            while call_stack:
+                node, neighbor_idx = call_stack[-1]
+                neighbors = sorted_adj[node]
+
+                if neighbor_idx < len(neighbors):
+                    call_stack[-1] = (node, neighbor_idx + 1)
+                    neighbor = neighbors[neighbor_idx]
+
+                    if neighbor not in indices:
+                        indices[neighbor] = index_counter
+                        lowlink[neighbor] = index_counter
+                        index_counter += 1
+                        tarjan_stack.append(neighbor)
+                        on_stack.add(neighbor)
+                        call_stack.append((neighbor, 0))
+                    elif neighbor in on_stack:
+                        if indices[neighbor] < lowlink[node]:
+                            lowlink[node] = indices[neighbor]
+                else:
+                    call_stack.pop()
+                    if call_stack:
+                        parent = call_stack[-1][0]
+                        if lowlink[node] < lowlink[parent]:
+                            lowlink[parent] = lowlink[node]
+
+                    if lowlink[node] == indices[node]:
+                        component: list[str] = []
+                        while True:
+                            member = tarjan_stack.pop()
+                            on_stack.remove(member)
+                            component.append(member)
+                            if member == node:
+                                break
+                        if len(component) > 1:
+                            sccs.append(tuple(sorted(component)))
+
+        components: list[CyclicDependencyComponent] = []
+        for scc_nodes in sorted(sccs):
+            member_set = set(scc_nodes)
+            component_edges = tuple(
+                sorted(
+                    (src, dst)
+                    for src in scc_nodes
+                    for dst in sorted_adj[src]
+                    if dst in member_set
+                )
+            )
+            components.append(
+                CyclicDependencyComponent(
+                    nodes=scc_nodes,
+                    edges=component_edges,
+                )
+            )
+
+        return tuple(components)
+
+    @staticmethod
+    def _collect_self_imports(graph: DependencyGraph) -> tuple[str, ...]:
+        """Collect sorted internal node IDs with a direct resolved self-import."""
+        return tuple(
+            sorted(
+                {
+                    edge.source_id
+                    for edge in graph.edges
+                    if edge.is_self_import
+                    and edge.dependency_kind == DependencyKind.INTERNAL
+                    and edge.resolution_status == ResolutionStatus.RESOLVED
+                }
+            )
+        )
+
+    @staticmethod
+    def _compute_statistics(
+        discovery: ModuleDiscoveryResult,
+        graph: DependencyGraph,
+        resolved_imports: Sequence[ResolvedImport],
+        unresolved_imports: Sequence[UnresolvedImport],
+        analyzed_files: Sequence[str],
+        skipped_files: Sequence[str],
+        cyclic_components: Sequence[CyclicDependencyComponent],
+        self_imports: Sequence[str],
+    ) -> DependencyStatistics:
+        internal_edges = 0
+        external_edges = 0
+        stdlib_edges = 0
+
+        for edge in graph.edges:
+            if edge.dependency_kind == DependencyKind.INTERNAL:
+                internal_edges += 1
+            elif edge.dependency_kind == DependencyKind.EXTERNAL:
+                external_edges += 1
+            elif edge.dependency_kind == DependencyKind.STANDARD_LIBRARY:
+                stdlib_edges += 1
+
+        internal_imports = 0
+        external_imports = 0
+        stdlib_imports = 0
+        unresolved_count = 0
+        ambiguous_keys: set[tuple[str, str, int, int, int]] = set()
+        dynamic_keys: set[tuple[str, str, int, int, int]] = set()
+
+        for imp in resolved_imports:
+            if imp.status == ResolutionStatus.RESOLVED:
+                if imp.dependency_kind == DependencyKind.INTERNAL:
+                    internal_imports += 1
+                elif imp.dependency_kind == DependencyKind.EXTERNAL:
+                    external_imports += 1
+                elif imp.dependency_kind == DependencyKind.STANDARD_LIBRARY:
+                    stdlib_imports += 1
+            elif imp.status == ResolutionStatus.AMBIGUOUS:
+                ambiguous_keys.add(
+                    (
+                        imp.source_file,
+                        imp.target_module,
+                        imp.start_line,
+                        imp.start_byte,
+                        imp.end_byte,
+                    )
+                )
+            elif imp.status == ResolutionStatus.DYNAMIC:
+                dynamic_keys.add(
+                    (
+                        imp.source_file,
+                        imp.target_module,
+                        imp.start_line,
+                        imp.start_byte,
+                        imp.end_byte,
+                    )
+                )
+
+        for unres in unresolved_imports:
+            if unres.status == ResolutionStatus.AMBIGUOUS:
+                ambiguous_keys.add(
+                    (
+                        unres.source_file,
+                        unres.target_module,
+                        unres.start_line,
+                        unres.start_byte,
+                        unres.end_byte,
+                    )
+                )
+            elif unres.status == ResolutionStatus.DYNAMIC:
+                dynamic_keys.add(
+                    (
+                        unres.source_file,
+                        unres.target_module,
+                        unres.start_line,
+                        unres.start_byte,
+                        unres.end_byte,
+                    )
+                )
+            elif unres.status == ResolutionStatus.UNRESOLVED:
+                unresolved_count += 1
+
+        ambiguous_count = len(ambiguous_keys)
+        dynamic_count = len(dynamic_keys)
+        total_import_records = (
+            internal_imports
+            + external_imports
+            + stdlib_imports
+            + unresolved_count
+            + ambiguous_count
+            + dynamic_count
+        )
+
+        return DependencyStatistics(
+            analyzed_files=len(analyzed_files),
+            skipped_files=len(skipped_files),
+            discovered_modules=len(discovery.modules),
+            graph_nodes=len(graph.nodes),
+            graph_edges=len(graph.edges),
+            internal_edges=internal_edges,
+            external_edges=external_edges,
+            stdlib_edges=stdlib_edges,
+            total_import_records=total_import_records,
+            internal_imports=internal_imports,
+            external_imports=external_imports,
+            stdlib_imports=stdlib_imports,
+            unresolved_imports=unresolved_count,
+            ambiguous_imports=ambiguous_count,
+            dynamic_imports=dynamic_count,
+            cyclic_components=len(cyclic_components),
+            self_imports=len(self_imports),
+        )
 

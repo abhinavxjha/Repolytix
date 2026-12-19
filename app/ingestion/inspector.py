@@ -130,7 +130,6 @@ class RepositoryInspector:
         ".gradle": "Groovy",
         ".jl": "Julia",
         ".sol": "Solidity",
-        ".vue": "Vue",
     }
 
     def __init__(

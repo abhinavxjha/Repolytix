@@ -104,6 +104,7 @@ class RepositoryManager:
                 f"Repository already exists: {destination}"
             )
 
+        parent_created = not destination.parent.exists()
         destination.parent.mkdir(parents=True, exist_ok=True)
 
         staging_path = Path(
@@ -114,6 +115,7 @@ class RepositoryManager:
         )
 
         temporary_repository = staging_path / "repository"
+        clone_succeeded = False
 
         try:
             command = [
@@ -159,6 +161,7 @@ class RepositoryManager:
                     f"Repository already exists: {destination}"
                 ) from exc
 
+            clone_succeeded = True
             return destination
 
         except subprocess.TimeoutExpired as exc:
@@ -180,3 +183,8 @@ class RepositoryManager:
 
         finally:
             shutil.rmtree(staging_path, ignore_errors=True)
+            if parent_created and not clone_succeeded:
+                try:
+                    destination.parent.rmdir()
+                except OSError:
+                    pass

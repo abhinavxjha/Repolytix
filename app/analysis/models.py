@@ -257,6 +257,46 @@ class DependencyGraph:
 
 
 @dataclass(frozen=True, slots=True)
+class CyclicDependencyComponent:
+    """A strongly connected component (2+ nodes) in the internal dependency graph."""
+
+    nodes: tuple[str, ...]
+    edges: tuple[tuple[str, str], ...]
+
+
+@dataclass(frozen=True, slots=True)
+class DependencyStatistics:
+    """
+    Aggregated counts summarizing repository dependency analysis.
+
+    Edge counts reflect deduplicated directed edges stored in `DependencyGraph`.
+    Import-record counts reflect individual import occurrences without
+    double-counting AMBIGUOUS or DYNAMIC records emitted in both
+    `resolved_imports` and `unresolved_imports`. Statically resolved dynamic
+    imports are counted under their resolved kind (internal, stdlib, or
+    external); `dynamic_imports` counts unresolvable DYNAMIC records.
+    """
+
+    analyzed_files: int
+    skipped_files: int
+    discovered_modules: int
+    graph_nodes: int
+    graph_edges: int
+    internal_edges: int
+    external_edges: int
+    stdlib_edges: int
+    total_import_records: int
+    internal_imports: int
+    external_imports: int
+    stdlib_imports: int
+    unresolved_imports: int
+    ambiguous_imports: int
+    dynamic_imports: int
+    cyclic_components: int
+    self_imports: int
+
+
+@dataclass(frozen=True, slots=True)
 class DependencyAnalysisResult:
     """Complete result produced by dependency analysis for a repository."""
 
@@ -269,6 +309,9 @@ class DependencyAnalysisResult:
     analyzed_files: tuple[str, ...]
     skipped_files: tuple[str, ...]
     total_symbols: int
+    cyclic_components: tuple[CyclicDependencyComponent, ...] = ()
+    self_imports: tuple[str, ...] = ()
+    statistics: DependencyStatistics | None = None
 
     def to_dict(self) -> dict:
         """Convert the analysis result into a serializable dictionary."""

@@ -6,10 +6,19 @@ from unittest.mock import patch
 import pytest
 
 from app.analysis import (
+    CyclicDependencyComponent,
     DependencyAnalysisError,
     DependencyAnalyzer,
+    DependencyEdge,
+    DependencyGraph,
     DependencyKind,
+    DependencyNode,
+    FileImportResolution,
+    ImportedSymbol,
+    ModuleDiscoveryResult,
     ResolutionStatus,
+    ResolvedImport,
+    UnresolvedImport,
 )
 from app.parsing.parser import ParserService
 from app.parsing.symbol_extractor import SymbolExtractor
@@ -296,4 +305,334 @@ def test_determinism_and_error_handling(tmp_path: Path):
 
     with pytest.raises(DependencyAnalysisError):
         analyzer.analyze(tmp_path / "missing_repo")
+
+
+# ============================================================
+# 3. Circular Dependencies, Self-Imports & Statistics Tests
+# ============================================================
+
+
+def test_two_module_circular_dependency_reported_as_single_scc(tmp_path: Path):
+    create_file(tmp_path, "a.py", "import b\n")
+    create_file(tmp_path, "b.py", "import a\n")
+
+    result = DependencyAnalyzer(use_installed_metadata=False).analyze(tmp_path)
+
+    assert result.cyclic_components == (
+        CyclicDependencyComponent(
+            nodes=("a", "b"),
+            edges=(("a", "b"), ("b", "a")),
+        ),
+    )
+    assert result.self_imports == ()
+    assert result.statistics is not None
+    assert result.statistics.cyclic_components == 1
+    assert result.statistics.self_imports == 0
+
+
+def test_three_module_cycle_excludes_non_cycle_entry_node(tmp_path: Path):
+    create_file(tmp_path, "entry.py", "import a\n")
+    create_file(tmp_path, "a.py", "import b\n")
+    create_file(tmp_path, "b.py", "import c\n")
+    create_file(tmp_path, "c.py", "import a\n")
+    create_file(tmp_path, "leaf.py", "")
+
+    result = DependencyAnalyzer(use_installed_metadata=False).analyze(tmp_path)
+
+    assert result.cyclic_components == (
+        CyclicDependencyComponent(
+            nodes=("a", "b", "c"),
+            edges=(("a", "b"), ("b", "c"), ("c", "a")),
+        ),
+    )
+    assert result.statistics is not None
+    assert result.statistics.cyclic_components == 1
+    assert result.statistics.discovered_modules == 5
+    assert result.statistics.internal_edges == 4
+
+
+def test_multiple_disconnected_cycles_and_standalone_self_loop(tmp_path: Path):
+    # Component 1: x <-> y
+    create_file(tmp_path, "x.py", "import y\n")
+    create_file(tmp_path, "y.py", "import x\n")
+    # Component 2: p -> q -> r -> p (with self-loop on p)
+    create_file(tmp_path, "p.py", "import q\nimport p\n")
+    create_file(tmp_path, "q.py", "import r\n")
+    create_file(tmp_path, "r.py", "import p\n")
+    # Standalone self-loop (not a multi-node SCC)
+    create_file(tmp_path, "solo.py", "import solo\n")
+
+    result = DependencyAnalyzer(use_installed_metadata=False).analyze(tmp_path)
+
+    assert result.cyclic_components == (
+        CyclicDependencyComponent(
+            nodes=("p", "q", "r"),
+            edges=(("p", "q"), ("q", "r"), ("r", "p")),
+        ),
+        CyclicDependencyComponent(
+            nodes=("x", "y"),
+            edges=(("x", "y"), ("y", "x")),
+        ),
+    )
+    assert result.self_imports == ("p", "solo")
+    assert result.statistics is not None
+    assert result.statistics.cyclic_components == 2
+    assert result.statistics.self_imports == 2
+
+
+def test_similarly_named_modules_in_distinct_packages_not_confused_as_self_import(
+    tmp_path: Path,
+):
+    create_file(tmp_path, "pkg_a/__init__.py")
+    create_file(tmp_path, "pkg_a/utils.py", "from pkg_b import utils\n")
+    create_file(tmp_path, "pkg_b/__init__.py")
+    create_file(tmp_path, "pkg_b/utils.py", "from . import utils\n")
+
+    result = DependencyAnalyzer(use_installed_metadata=False).analyze(tmp_path)
+
+    assert result.self_imports == ("pkg_b.utils",)
+    assert result.cyclic_components == ()
+
+
+def test_external_stdlib_and_unresolved_excluded_from_cycle_detection():
+    graph = DependencyGraph(
+        nodes=(
+            DependencyNode("app", "app", "app.py", DependencyKind.INTERNAL, "python", True),
+            DependencyNode("requests", "requests", None, DependencyKind.EXTERNAL, "python", False),
+            DependencyNode("json", "json", None, DependencyKind.STANDARD_LIBRARY, "python", False),
+        ),
+        edges=(
+            DependencyEdge(
+                source_id="app",
+                target_id="requests",
+                source_file="app.py",
+                source_module="app",
+                target_file=None,
+                target_module="requests",
+                dependency_kind=DependencyKind.EXTERNAL,
+                resolution_status=ResolutionStatus.RESOLVED,
+                imports=(),
+            ),
+            DependencyEdge(
+                source_id="requests",
+                target_id="app",
+                source_file="requests",
+                source_module="requests",
+                target_file="app.py",
+                target_module="app",
+                dependency_kind=DependencyKind.EXTERNAL,
+                resolution_status=ResolutionStatus.RESOLVED,
+                imports=(),
+            ),
+            DependencyEdge(
+                source_id="app",
+                target_id="json",
+                source_file="app.py",
+                source_module="app",
+                target_file=None,
+                target_module="json",
+                dependency_kind=DependencyKind.STANDARD_LIBRARY,
+                resolution_status=ResolutionStatus.RESOLVED,
+                imports=(),
+            ),
+            DependencyEdge(
+                source_id="json",
+                target_id="app",
+                source_file="json",
+                source_module="json",
+                target_file="app.py",
+                target_module="app",
+                dependency_kind=DependencyKind.STANDARD_LIBRARY,
+                resolution_status=ResolutionStatus.RESOLVED,
+                imports=(),
+            ),
+        ),
+        adjacency={"app": ("json", "requests"), "json": ("app",), "requests": ("app",)},
+    )
+
+    assert DependencyAnalyzer.detect_cyclic_components(graph) == ()
+
+
+def test_ambiguous_imports_and_statistics_do_not_double_count(tmp_path: Path):
+    create_file(tmp_path, "pyproject.toml", '[project]\ndependencies = ["requests>=2.31"]\n')
+    create_file(tmp_path, "app/__init__.py")
+    create_file(tmp_path, "app/utils.py")
+    create_file(tmp_path, "src/app/__init__.py")
+    create_file(tmp_path, "src/app/utils.py")
+    create_file(
+        tmp_path,
+        "runner.py",
+        (
+            "import os\n"
+            "import requests\n"
+            "from app.utils import helper\n"
+            "import nonexistent_pkg\n"
+            "import importlib\n"
+            "mod = importlib.import_module(target_name)\n"
+        ),
+    )
+
+    result = DependencyAnalyzer(use_installed_metadata=False).analyze(tmp_path)
+
+    # Ambiguous import must not create a false graph edge.
+    assert result.graph.adjacency["runner"] == ("importlib", "os", "requests")
+
+    ambiguous_records = [
+        r for r in result.resolved_imports if r.status == ResolutionStatus.AMBIGUOUS
+    ]
+    assert len(ambiguous_records) == 1
+    assert ambiguous_records[0].candidate_files == ("app/utils.py", "src/app/utils.py")
+
+    stats = result.statistics
+    assert stats is not None
+    assert stats.analyzed_files == 5
+    assert stats.skipped_files == 0
+    assert stats.graph_edges == 3
+    assert stats.internal_edges == 0
+    assert stats.stdlib_edges == 2
+    assert stats.external_edges == 1
+    # Individual import records (each counted exactly once):
+    # os (stdlib), importlib (stdlib), requests (external),
+    # app.utils (ambiguous), nonexistent_pkg (unresolved), <dynamic> (dynamic)
+    assert stats.stdlib_imports == 2
+    assert stats.external_imports == 1
+    assert stats.internal_imports == 0
+    assert stats.ambiguous_imports == 1
+    assert stats.unresolved_imports == 1
+    assert stats.dynamic_imports == 1
+    assert stats.total_import_records == 6
+
+
+def test_analyze_from_results_with_empty_and_partial_inputs(tmp_path: Path):
+    empty_discovery = ModuleDiscoveryResult(
+        repository_root=str(tmp_path),
+        import_roots=(),
+        modules=(),
+        by_name={},
+        by_path={},
+    )
+    analyzer = DependencyAnalyzer(use_installed_metadata=False)
+
+    empty_result = analyzer.analyze_from_results(
+        discovery=empty_discovery,
+        file_resolutions=(),
+    )
+    assert empty_result.graph.nodes == ()
+    assert empty_result.graph.edges == ()
+    assert empty_result.cyclic_components == ()
+    assert empty_result.self_imports == ()
+    assert empty_result.statistics is not None
+    assert empty_result.statistics.total_import_records == 0
+
+    partial_res = FileImportResolution(
+        source_file="orphan.py",
+        source_module="orphan",
+        parsed_imports=(),
+        resolved_imports=(
+            ResolvedImport(
+                source_file="orphan.py",
+                source_module="orphan",
+                target_module="json",
+                target_file=None,
+                dependency_kind=DependencyKind.STANDARD_LIBRARY,
+                status=ResolutionStatus.RESOLVED,
+                statement="import json",
+                imported_symbols=(ImportedSymbol("json"),),
+                relative_level=0,
+                start_line=1,
+                end_line=1,
+                start_byte=0,
+                end_byte=11,
+            ),
+        ),
+        unresolved_imports=(
+            UnresolvedImport(
+                source_file="orphan.py",
+                source_module="orphan",
+                target_module="missing",
+                statement="import missing",
+                relative_level=0,
+                reason="Not found.",
+                status=ResolutionStatus.UNRESOLVED,
+                start_line=2,
+                end_line=2,
+                start_byte=12,
+                end_byte=26,
+            ),
+        ),
+    )
+
+    partial_result = analyzer.analyze_from_results(
+        discovery=empty_discovery,
+        file_resolutions=[partial_res],
+    )
+    assert partial_result.analyzed_files == ("orphan.py",)
+    assert {n.node_id for n in partial_result.graph.nodes} == {"json", "orphan.py"}
+    assert partial_result.statistics is not None
+    assert partial_result.statistics.stdlib_imports == 1
+    assert partial_result.statistics.unresolved_imports == 1
+    assert partial_result.statistics.total_import_records == 2
+
+
+def test_large_dependency_graph_iterative_tarjan_avoids_recursion_limit():
+    node_count = 1500
+    nodes = tuple(
+        DependencyNode(
+            node_id=f"m{i:04d}",
+            name=f"m{i:04d}",
+            file_path=f"m{i:04d}.py",
+            dependency_kind=DependencyKind.INTERNAL,
+            language="python",
+            is_internal=True,
+        )
+        for i in range(node_count)
+    )
+    edges = tuple(
+        DependencyEdge(
+            source_id=f"m{i:04d}",
+            target_id=f"m{(i + 1) % node_count:04d}",
+            source_file=f"m{i:04d}.py",
+            source_module=f"m{i:04d}",
+            target_file=f"m{(i + 1) % node_count:04d}.py",
+            target_module=f"m{(i + 1) % node_count:04d}",
+            dependency_kind=DependencyKind.INTERNAL,
+            resolution_status=ResolutionStatus.RESOLVED,
+            imports=(),
+        )
+        for i in range(node_count)
+    )
+    adjacency = {f"m{i:04d}": (f"m{(i + 1) % node_count:04d}",) for i in range(node_count)}
+    graph = DependencyGraph(nodes=nodes, edges=edges, adjacency=adjacency)
+
+    sccs = DependencyAnalyzer.detect_cyclic_components(graph)
+
+    assert len(sccs) == 1
+    assert len(sccs[0].nodes) == node_count
+    assert len(sccs[0].edges) == node_count
+
+
+def test_analyze_from_results_deduplicates_external_packages(tmp_path: Path):
+    from app.analysis import ExternalPackageDependency
+
+    empty_discovery = ModuleDiscoveryResult(
+        repository_root=str(tmp_path),
+        import_roots=(),
+        modules=(),
+        by_name={},
+        by_path={},
+    )
+    dup = ExternalPackageDependency(
+        distribution_name="requests",
+        raw_name="requests",
+        specifier=">=2.31",
+        source_manifest="pyproject.toml",
+    )
+
+    result = DependencyAnalyzer(use_installed_metadata=False).analyze_from_results(
+        discovery=empty_discovery,
+        file_resolutions=(),
+        external_packages=[dup, dup],
+    )
+
+    assert result.external_packages == (dup,)
 

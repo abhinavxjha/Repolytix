@@ -7,12 +7,14 @@ from app.analysis.import_resolver import (
 )
 from app.analysis.models import (
     AnalysisError,
+    CyclicDependencyComponent,
     DependencyAnalysisError,
     DependencyAnalysisResult,
     DependencyEdge,
     DependencyGraph,
     DependencyKind,
     DependencyNode,
+    DependencyStatistics,
     DiscoveredModule,
     ExternalPackageDependency,
     ImportResolutionError,
@@ -31,6 +33,7 @@ from app.analysis.module_discovery import PythonModuleDiscovery
 
 __all__ = [
     "AnalysisError",
+    "CyclicDependencyComponent",
     "DependencyAnalysisError",
     "DependencyAnalysisResult",
     "DependencyAnalyzer",
@@ -38,6 +41,7 @@ __all__ = [
     "DependencyGraph",
     "DependencyKind",
     "DependencyNode",
+    "DependencyStatistics",
     "DiscoveredModule",
     "ExternalPackageDependency",
     "FileImportResolution",

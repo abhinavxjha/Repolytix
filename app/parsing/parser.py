@@ -104,6 +104,8 @@ class ParserService:
 
     EXTENSION_MAP = {
         ".py": "python",
+        ".pyi": "python",
+        ".pyw": "python",
 
         ".js": "javascript",
         ".jsx": "javascript",

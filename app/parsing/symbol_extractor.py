@@ -1,4 +1,3 @@
-
 from dataclasses import dataclass
 from typing import Optional
 
@@ -160,7 +159,13 @@ class SymbolExtractor:
 
             return parent_scope + ((qualified_name, kind),)
 
-        def visit(node, parent_scope=()):
+        # Iterative pre-order traversal avoids Python recursion limits on
+        # deeply nested syntax trees while preserving source order.
+        stack = [(root_node, ())]
+
+        while stack:
+            node, parent_scope = stack.pop()
+
             # Handle imports separately.
             if node.type in (
                 "import_statement",
@@ -176,7 +181,7 @@ class SymbolExtractor:
                     )
                 )
 
-                return
+                continue
 
             # Decorated definitions wrap functions/classes.
             if node.type == "decorated_definition":
@@ -198,10 +203,10 @@ class SymbolExtractor:
                         parent_scope
                     )
 
-                    for child in definition_node.named_children:
-                        visit(child, new_scope)
+                    for child in reversed(definition_node.named_children):
+                        stack.append((child, new_scope))
 
-                return
+                continue
 
             # Handle normal functions and classes.
             if node.type in (
@@ -214,16 +219,14 @@ class SymbolExtractor:
                     parent_scope
                 )
 
-                for child in node.named_children:
-                    visit(child, new_scope)
+                for child in reversed(node.named_children):
+                    stack.append((child, new_scope))
 
-                return
+                continue
 
             # Continue traversing other syntax nodes.
-            for child in node.named_children:
-                visit(child, parent_scope)
-
-        visit(root_node)
+            for child in reversed(node.named_children):
+                stack.append((child, parent_scope))
 
         return ExtractionResult(
             symbols=symbols,

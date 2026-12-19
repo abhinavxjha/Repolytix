@@ -167,6 +167,28 @@ class TestRepositoryManager(unittest.TestCase):
 
         self.assertEqual(staging_directories, [])
 
+    @patch("app.ingestion.repository.subprocess.run")
+    def test_failed_clone_removes_newly_created_empty_owner_dir(self, mock_run):
+        mock_run.return_value.returncode = 128
+        mock_run.return_value.stderr = "Repository not found"
+
+        with self.assertRaises(RepositoryError):
+            self.manager.clone("https://github.com/new-owner/missing-repo")
+
+        self.assertFalse((self.storage / "new-owner").exists())
+
+    @patch("app.ingestion.repository.subprocess.run")
+    def test_failed_clone_preserves_preexisting_owner_dir(self, mock_run):
+        existing_owner = self.storage / "existing-owner"
+        existing_owner.mkdir(parents=True)
+        mock_run.return_value.returncode = 128
+        mock_run.return_value.stderr = "Repository not found"
+
+        with self.assertRaises(RepositoryError):
+            self.manager.clone("https://github.com/existing-owner/missing-repo")
+
+        self.assertTrue(existing_owner.is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()
