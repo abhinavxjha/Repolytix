@@ -157,13 +157,20 @@ def build_service(
 
 def create_app(settings: AppSettings | None = None) -> Any:
     """Create the live FastAPI ASGI application."""
-    service, metadata_store = build_service(settings)
+    load_dotenv_file()
+    cfg = settings or AppSettings.from_env()
+    service, metadata_store = build_service(cfg)
 
     def _shutdown() -> None:
         service.shutdown(wait=True)
         metadata_store.close()
 
-    return create_fastapi_app(service, on_shutdown=_shutdown)
+    origins = [o.strip() for o in cfg.cors_origins.split(",") if o.strip()]
+    return create_fastapi_app(
+        service,
+        cors_origins=origins,
+        on_shutdown=_shutdown,
+    )
 
 
 app = create_app()

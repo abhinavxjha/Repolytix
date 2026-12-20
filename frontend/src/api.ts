@@ -11,6 +11,12 @@ export interface RepositoryRecord {
   last_indexed_at: string | null;
 }
 
+export interface HealthPayload {
+  status: string;
+  repositories: number;
+  rag_enabled: boolean;
+}
+
 export interface JobRecord {
   job_id: string;
   repository_id: string;
@@ -22,12 +28,29 @@ export interface RetrievalHit {
   chunk_id: string;
   score: number;
   file_path: string;
+  module_name: string | null;
+  kind: string;
   start_line: number;
   end_line: number;
   qualified_name: string | null;
   content: string;
+  semantic_score: number | null;
+  keyword_score: number | null;
   retrieval_source: string;
   relation_reason: string | null;
+}
+
+export interface SearchPayload {
+  hits: RetrievalHit[];
+  context_hits: RetrievalHit[];
+  expanded_terms: string[];
+  statistics: {
+    mode: string;
+    primary_hits: number;
+    related_symbol_hits: number;
+    dependency_hits: number;
+    elapsed_ms: number;
+  };
 }
 
 export interface Citation {
@@ -42,22 +65,70 @@ export interface Citation {
 export interface RAGResponse {
   answer: string;
   refused: boolean;
+  model_name: string;
+  provider_name: string;
+  elapsed_ms: number;
   grounding: {
     citations: Citation[];
+    valid_citations: number;
+    invalid_citations: number;
     grounding_score: number;
     is_grounded: boolean;
     warnings: string[];
   };
 }
 
+export interface GraphNode {
+  node_id: string;
+  name: string;
+  file_path: string | null;
+  dependency_kind: string;
+  is_internal: boolean;
+}
+
+export interface GraphEdge {
+  source_id: string;
+  target_id: string;
+  dependency_kind: string;
+  is_self_import: boolean;
+  imports?: Array<{ statement: string; start_line: number }>;
+}
+
+export interface GraphStatistics {
+  analyzed_files: number;
+  skipped_files: number;
+  discovered_modules: number;
+  graph_nodes: number;
+  graph_edges: number;
+  internal_edges: number;
+  external_edges: number;
+  stdlib_edges: number;
+  total_import_records: number;
+  internal_imports: number;
+  external_imports: number;
+  stdlib_imports: number;
+  unresolved_imports: number;
+  ambiguous_imports: number;
+  dynamic_imports: number;
+  cyclic_components: number;
+  self_imports: number;
+}
+
 export interface GraphPayload {
   repository_id: string;
   graph: {
-    nodes: Array<{ node_id: string; name: string; dependency_kind: string; is_internal: boolean }>;
-    edges: Array<{ source_id: string; target_id: string; dependency_kind: string; is_self_import: boolean }>;
+    nodes: GraphNode[];
+    edges: GraphEdge[];
   };
   cyclic_components: Array<{ nodes: string[]; edges: string[][] }>;
   self_imports: string[];
+  statistics: GraphStatistics | null;
+}
+
+const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+
+function apiUrl(path: string): string {
+  return `${API_BASE}${path}`;
 }
 
 function buildHeaders(apiKey?: string): HeadersInit {
@@ -68,8 +139,8 @@ function buildHeaders(apiKey?: string): HeadersInit {
   return headers;
 }
 
-async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
-  const res = await fetch(url, options);
+async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
+  const res = await fetch(apiUrl(path), options);
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     throw new Error(body.detail || `Request failed (${res.status})`);
@@ -78,6 +149,8 @@ async function requestJson<T>(url: string, options: RequestInit): Promise<T> {
 }
 
 export const api = {
+  health: () => requestJson<HealthPayload>("/health", {}),
+
   listRepositories: (apiKey?: string) =>
     requestJson<{ repositories: RepositoryRecord[] }>("/api/v1/repositories", {
       headers: buildHeaders(apiKey),
@@ -93,31 +166,61 @@ export const api = {
       }
     ),
 
+  submitLocalRepository: (localPath: string, name?: string, apiKey?: string) =>
+    requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>(
+      "/api/v1/repositories",
+      {
+        method: "POST",
+        headers: buildHeaders(apiKey),
+        body: JSON.stringify({ local_path: localPath, name, auto_index: true }),
+      }
+    ),
+
+  deleteRepository: (repoId: string, apiKey?: string) =>
+    requestJson<{ deleted: boolean }>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}`,
+      { method: "DELETE", headers: buildHeaders(apiKey) }
+    ),
+
   getJob: (jobId: string, apiKey?: string) =>
     requestJson<JobRecord>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
       headers: buildHeaders(apiKey),
     }),
 
   getGraph: (repoId: string, apiKey?: string) =>
-    requestJson<GraphPayload>(`/api/v1/repositories/${encodeURIComponent(repoId)}/graph`, {
-      headers: buildHeaders(apiKey),
-    }),
+    requestJson<GraphPayload>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}/graph`,
+      { headers: buildHeaders(apiKey) }
+    ),
 
-  search: (repoId: string, query: string, mode = "hybrid", apiKey?: string) =>
-    requestJson<{ hits: RetrievalHit[]; context_hits: RetrievalHit[] }>(
+  search: (
+    repoId: string,
+    query: string,
+    options: { mode: string; filePathPrefix?: string; kinds?: string[] },
+    apiKey?: string
+  ) =>
+    requestJson<SearchPayload>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}/search`,
       {
         method: "POST",
         headers: buildHeaders(apiKey),
-        body: JSON.stringify({ query, mode, top_k: 8 }),
+        body: JSON.stringify({
+          query,
+          mode: options.mode,
+          top_k: 10,
+          file_path_prefix: options.filePathPrefix || undefined,
+          kinds: options.kinds && options.kinds.length > 0 ? options.kinds : undefined,
+        }),
       }
     ),
 
   queryRag: (repoId: string, question: string, sessionId: string, apiKey?: string) =>
-    requestJson<RAGResponse>(`/api/v1/repositories/${encodeURIComponent(repoId)}/query`, {
-      method: "POST",
-      headers: buildHeaders(apiKey),
-      body: JSON.stringify({ question, session_id: sessionId }),
-    }),
+    requestJson<RAGResponse>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}/query`,
+      {
+        method: "POST",
+        headers: buildHeaders(apiKey),
+        body: JSON.stringify({ question, session_id: sessionId }),
+      }
+    ),
 };
-

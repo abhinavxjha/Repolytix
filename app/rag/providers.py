@@ -22,6 +22,45 @@ def _validate_base_url(base_url: str) -> str:
     return cleaned
 
 
+def _extract_http_error_detail(
+    exc: urllib.error.HTTPError,
+    headers: dict[str, str],
+) -> str:
+    """Extract a safe, concise error message from an HTTP error response body."""
+    try:
+        raw_body = exc.read().decode("utf-8", errors="replace").strip()
+    except Exception:
+        return ""
+    if not raw_body:
+        return ""
+
+    detail = raw_body
+    try:
+        parsed = json.loads(raw_body)
+        if isinstance(parsed, dict):
+            err_obj = parsed.get("error")
+            if isinstance(err_obj, dict) and isinstance(err_obj.get("message"), str):
+                detail = err_obj["message"]
+            elif isinstance(err_obj, str):
+                detail = err_obj
+            elif isinstance(parsed.get("message"), str):
+                detail = parsed["message"]
+    except json.JSONDecodeError:
+        pass
+
+    # Scrub any sensitive header values if the server ever echoed them back.
+    for header_name, header_val in headers.items():
+        if header_name.lower() in {"authorization", "x-goog-api-key"} and header_val:
+            secret = header_val.removeprefix("Bearer ").strip()
+            if secret:
+                detail = detail.replace(secret, "[REDACTED]")
+
+    detail = " ".join(detail.split())
+    if len(detail) > 260:
+        detail = detail[:260] + "..."
+    return detail
+
+
 def _post_json(
     url: str,
     payload: dict[str, object],
@@ -41,8 +80,10 @@ def _post_json(
         with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
             raw = response.read().decode("utf-8", errors="replace")
     except urllib.error.HTTPError as exc:
+        detail = _extract_http_error_detail(exc, headers)
+        suffix = f": {detail}" if detail else "."
         raise LLMProviderError(
-            f"{provider_name} request failed with HTTP {exc.code}."
+            f"{provider_name} request failed with HTTP {exc.code}{suffix}"
         ) from exc
     except urllib.error.URLError as exc:
         raise LLMProviderError(

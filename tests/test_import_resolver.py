@@ -2,15 +2,12 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 from app.analysis.import_resolver import (
     PythonImportResolver,
     StaticManifestLoader,
 )
 from app.analysis.models import (
     DependencyKind,
-    ExternalPackageDependency,
     ImportedSymbol,
     ResolutionStatus,
 )

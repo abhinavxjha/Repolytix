@@ -16,6 +16,7 @@ def create_fastapi_app(
     *,
     title: str = "Repolytix API",
     version: str = "0.1.0",
+    cors_origins: list[str] | tuple[str, ...] | None = None,
     on_shutdown: Callable[[], None] | None = None,
 ) -> Any:
     """
@@ -51,6 +52,19 @@ def create_fastapi_app(
         description="AI-powered codebase intelligence platform API.",
         lifespan=lifespan,
     )
+
+    if cors_origins:
+        cors_mod = importlib.import_module("fastapi.middleware.cors")
+        origins = [o.strip() for o in cors_origins if o and o.strip()]
+        if origins:
+            allow_all = "*" in origins
+            app.add_middleware(
+                cors_mod.CORSMiddleware,
+                allow_origins=["*"] if allow_all else origins,
+                allow_credentials=not allow_all,
+                allow_methods=["*"],
+                allow_headers=["*"],
+            )
 
     @app.exception_handler(APIError)
     async def handle_api_error(_request: Request, exc: APIError) -> Any:

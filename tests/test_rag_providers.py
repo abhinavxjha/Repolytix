@@ -177,12 +177,18 @@ def test_gemini_provider_contract_env_key_and_errors(monkeypatch: pytest.MonkeyP
     assert resp.completion_tokens == 11
     assert resp.finish_reason == "STOP"
 
+    err_body = BytesIO(
+        json.dumps(
+            {"error": {"message": "API key not valid (echoed test-gemini-key)"}}
+        ).encode("utf-8")
+    )
     with patch("urllib.request.urlopen", side_effect=urllib.error.HTTPError(
-        url=captured["url"], code=403, msg="Forbidden", hdrs=None, fp=None
+        url=captured["url"], code=403, msg="Forbidden", hdrs=None, fp=err_body
     )):
         with pytest.raises(LLMProviderError) as exc_info:
             provider.generate([LLMMessage(role=MessageRole.USER, content="Hi")])
     assert "test-gemini-key" not in str(exc_info.value)
+    assert "API key not valid" in str(exc_info.value)
 
     with pytest.raises(LLMProviderError):
         provider.generate([LLMMessage(role=MessageRole.SYSTEM, content="Only system")])

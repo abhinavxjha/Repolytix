@@ -7,7 +7,6 @@ from typing import Sequence
 
 from app.rag.citations import CitationValidator
 from app.rag.models import (
-    ContextSelectionResult,
     ContextSnippet,
     ConversationTurn,
     GroundingReport,
@@ -86,6 +85,9 @@ class ConversationHistory:
             used_tokens += cost
 
         selected.reverse()
+        # Ensure multi-turn history starts with a USER turn (required by Gemini).
+        while selected and selected[0].role != MessageRole.USER:
+            selected.pop(0)
         return tuple(selected)
 
     def clear_session(self, repository_id: str, session_id: str) -> None:

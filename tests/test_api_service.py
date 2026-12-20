@@ -241,12 +241,23 @@ def test_live_fastapi_routes_with_test_client(tmp_path: Path):
 
     fastapi_app = create_fastapi_app(
         service,
+        cors_origins=["https://repolytix.vercel.app"],
         on_shutdown=lambda: (service.shutdown(wait=True), metadata_store.close()),
     )
 
     with TestClient(fastapi_app) as client:
         assert client.get("/health").status_code == 200
         assert client.get("/health").json()["status"] == "ok"
+        preflight = client.options(
+            "/health",
+            headers={
+                "Origin": "https://repolytix.vercel.app",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert preflight.headers.get("access-control-allow-origin") == (
+            "https://repolytix.vercel.app"
+        )
 
         # Missing auth rejected with 401.
         assert client.get("/api/v1/repositories").status_code == 401
