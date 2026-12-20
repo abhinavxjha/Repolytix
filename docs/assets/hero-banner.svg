@@ -1,0 +1,197 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 440" width="1200" height="440" role="img" aria-label="Repolytix — AI-Powered Codebase Intelligence Platform">
+  <defs>
+    <linearGradient id="bg-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#05040d"/>
+      <stop offset="45%" stop-color="#0d0824"/>
+      <stop offset="100%" stop-color="#060818"/>
+    </linearGradient>
+    <radialGradient id="nebula-purple" cx="50%" cy="46%" r="55%">
+      <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#6d28d9" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#05040d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nebula-pink" cx="82%" cy="22%" r="42%">
+      <stop offset="0%" stop-color="#e879f9" stop-opacity="0.22"/>
+      <stop offset="60%" stop-color="#a855f7" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#05040d" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="nebula-blue" cx="16%" cy="76%" r="44%">
+      <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.2"/>
+      <stop offset="60%" stop-color="#3b82f6" stop-opacity="0.04"/>
+      <stop offset="100%" stop-color="#05040d" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="wordmark-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#f8f7ff">
+        <animate attributeName="stop-color" values="#f8f7ff;#c4b5fd;#93c5fd;#f5d0fe;#f8f7ff" dur="9s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="50%" stop-color="#c4b5fd">
+        <animate attributeName="stop-color" values="#c4b5fd;#f0abfc;#7dd3fc;#a78bfa;#c4b5fd" dur="9s" repeatCount="indefinite"/>
+      </stop>
+      <stop offset="100%" stop-color="#7dd3fc">
+        <animate attributeName="stop-color" values="#7dd3fc;#a78bfa;#f0abfc;#6ee7b7;#7dd3fc" dur="9s" repeatCount="indefinite"/>
+      </stop>
+    </linearGradient>
+    <linearGradient id="wave-1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58a6ff" stop-opacity="0"/>
+      <stop offset="25%" stop-color="#8b5cf6" stop-opacity="0.38"/>
+      <stop offset="55%" stop-color="#e879f9" stop-opacity="0.32"/>
+      <stop offset="85%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#38bdf8" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="wave-2" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#a78bfa" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#38bdf8" stop-opacity="0.28"/>
+      <stop offset="70%" stop-color="#c084fc" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#e879f9" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="prism-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#60a5fa"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#f472b6"/>
+    </linearGradient>
+    <linearGradient id="ribbon-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7c3aed" stop-opacity="0.28"/>
+      <stop offset="50%" stop-color="#a855f7" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#2563eb" stop-opacity="0.28"/>
+    </linearGradient>
+    <filter id="glow-soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="5" result="b"/>
+      <feMerge>
+        <feMergeNode in="b"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    <clipPath id="card-clip">
+      <rect x="0" y="0" width="1200" height="440" rx="20"/>
+    </clipPath>
+    <style>
+      @media (prefers-reduced-motion: reduce) {
+        .anim { animation: none !important; }
+      }
+      .tw1 { animation: twinkle 3.6s ease-in-out infinite; }
+      .tw2 { animation: twinkle 4.8s ease-in-out 1.1s infinite; }
+      .tw3 { animation: twinkle 5.4s ease-in-out 2.3s infinite; }
+      .orbit-a { transform-origin: 600px 118px; animation: spin 26s linear infinite; }
+      .orbit-b { transform-origin: 600px 118px; animation: spinReverse 18s linear infinite; }
+      .float-logo { animation: floatY 5.2s ease-in-out infinite; }
+      .wave-drift-1 { animation: waveX1 14s ease-in-out infinite alternate; }
+      .wave-drift-2 { animation: waveX2 18s ease-in-out infinite alternate; }
+      .shimmer-bar { animation: shimmerSlide 6.5s linear infinite; }
+      @keyframes twinkle { 0%, 100% { opacity: 0.25; } 50% { opacity: 0.95; } }
+      @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+      @keyframes spinReverse { from { transform: rotate(360deg); } to { transform: rotate(0deg); } }
+      @keyframes floatY { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-7px); } }
+      @keyframes waveX1 { from { transform: translateX(-45px); } to { transform: translateX(45px); } }
+      @keyframes waveX2 { from { transform: translateX(38px); } to { transform: translateX(-38px); } }
+      @keyframes shimmerSlide { from { transform: translateX(-320px); } to { transform: translateX(1520px); } }
+    </style>
+  </defs>
+
+  <g clip-path="url(#card-clip)">
+    <rect width="1200" height="440" fill="url(#bg-grad)"/>
+    <rect width="1200" height="440" fill="url(#nebula-purple)"/>
+    <rect width="1200" height="440" fill="url(#nebula-pink)"/>
+    <rect width="1200" height="440" fill="url(#nebula-blue)"/>
+
+    <!-- Subtle coordinate grid -->
+    <g stroke="#a78bfa" stroke-opacity="0.06" stroke-width="1">
+      <line x1="0" y1="88" x2="1200" y2="88"/>
+      <line x1="0" y1="176" x2="1200" y2="176"/>
+      <line x1="0" y1="264" x2="1200" y2="264"/>
+      <line x1="0" y1="352" x2="1200" y2="352"/>
+      <line x1="200" y1="0" x2="200" y2="440"/>
+      <line x1="400" y1="0" x2="400" y2="440"/>
+      <line x1="600" y1="0" x2="600" y2="440"/>
+      <line x1="800" y1="0" x2="800" y2="440"/>
+      <line x1="1000" y1="0" x2="1000" y2="440"/>
+    </g>
+
+    <!-- Twinkling starfield -->
+    <g fill="#f3f0ff">
+      <circle class="tw1 anim" cx="84" cy="62" r="1.4"/>
+      <circle class="tw2 anim" cx="152" cy="134" r="1.1"/>
+      <circle class="tw3 anim" cx="238" cy="48" r="1.8"/>
+      <circle class="tw1 anim" cx="312" cy="186" r="1.2"/>
+      <circle class="tw2 anim" cx="426" cy="72" r="1.3"/>
+      <circle class="tw3 anim" cx="764" cy="64" r="1.6"/>
+      <circle class="tw1 anim" cx="848" cy="126" r="1.2"/>
+      <circle class="tw2 anim" cx="932" cy="54" r="1.9"/>
+      <circle class="tw3 anim" cx="1024" cy="148" r="1.3"/>
+      <circle class="tw1 anim" cx="1118" cy="82" r="1.5"/>
+      <circle class="tw2 anim" cx="118" cy="288" r="1.3"/>
+      <circle class="tw3 anim" cx="276" cy="312" r="1.1"/>
+      <circle class="tw1 anim" cx="944" cy="296" r="1.4"/>
+      <circle class="tw2 anim" cx="1086" cy="252" r="1.6"/>
+      <circle class="tw3 anim" cx="1148" cy="338" r="1.2"/>
+    </g>
+
+    <!-- Sweeping silk aurora waves -->
+    <g class="wave-drift-1 anim">
+      <path d="M-120,335 C120,275 300,385 560,320 C820,255 980,375 1320,305 L1320,460 L-120,460 Z" fill="url(#wave-1)" opacity="0.22"/>
+      <path d="M-120,335 C120,275 300,385 560,320 C820,255 980,375 1320,305" fill="none" stroke="url(#wave-1)" stroke-width="2"/>
+    </g>
+    <g class="wave-drift-2 anim">
+      <path d="M-120,368 C160,315 390,410 650,348 C910,286 1050,388 1320,340 L1320,460 L-120,460 Z" fill="url(#wave-2)" opacity="0.18"/>
+      <path d="M-120,368 C160,315 390,410 650,348 C910,286 1050,388 1320,340" fill="none" stroke="url(#wave-2)" stroke-width="1.6"/>
+    </g>
+
+    <!-- Orbital constellation arcs & animated data nodes -->
+    <g stroke="#a78bfa" stroke-opacity="0.22" fill="none">
+      <path id="arc-left" d="M 110 210 Q 320 90 540 120" stroke-width="1.2" stroke-dasharray="4 6"/>
+      <path id="arc-right" d="M 1090 210 Q 880 90 660 120" stroke-width="1.2" stroke-dasharray="4 6"/>
+      <circle r="3.5" fill="#58a6ff" stroke="none">
+        <animateMotion dur="5.2s" repeatCount="indefinite" path="M 110 210 Q 320 90 540 120"/>
+      </circle>
+      <circle r="3.5" fill="#e879f9" stroke="none">
+        <animateMotion dur="5.8s" repeatCount="indefinite" path="M 1090 210 Q 880 90 660 120"/>
+      </circle>
+      <circle cx="110" cy="210" r="5" fill="#0d0824" stroke="#58a6ff" stroke-width="1.8"/>
+      <circle cx="1090" cy="210" r="5" fill="#0d0824" stroke="#e879f9" stroke-width="1.8"/>
+    </g>
+
+    <!-- Left/right mini node metadata labels -->
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="10.5" fill="#9b93b8" letter-spacing="0.06em">
+      <text x="110" y="236" text-anchor="middle">TREE-SITTER AST</text>
+      <text x="1090" y="236" text-anchor="middle">HYBRID RRF + RAG</text>
+    </g>
+
+    <!-- Floating orbital emblem -->
+    <g class="float-logo anim">
+      <g class="orbit-a anim">
+        <ellipse cx="600" cy="118" rx="64" ry="22" fill="none" stroke="#a78bfa" stroke-opacity="0.45" stroke-width="1.2"/>
+        <circle cx="664" cy="118" r="3.5" fill="#38bdf8" filter="url(#glow-soft)"/>
+      </g>
+      <g class="orbit-b anim">
+        <ellipse cx="600" cy="118" rx="52" ry="52" fill="none" stroke="#e879f9" stroke-opacity="0.2" stroke-width="1" stroke-dasharray="3 7"/>
+        <circle cx="600" cy="66" r="3" fill="#e879f9" filter="url(#glow-soft)"/>
+      </g>
+      <!-- Hex prism mark -->
+      <polygon points="600,82 631,100 631,136 600,154 569,136 569,100" fill="#120c2c" stroke="url(#prism-grad)" stroke-width="2.5" filter="url(#glow-soft)"/>
+      <polyline points="569,100 600,118 631,100" fill="none" stroke="url(#prism-grad)" stroke-width="1.8" opacity="0.85"/>
+      <line x1="600" y1="118" x2="600" y2="154" stroke="#a78bfa" stroke-width="1.8" opacity="0.85"/>
+      <circle cx="600" cy="118" r="5" fill="#f3f0ff"/>
+    </g>
+
+    <!-- Main wordmark -->
+    <text x="600" y="232" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="76" font-weight="800" letter-spacing="-0.03em" fill="url(#wordmark-grad)">Repolytix</text>
+
+    <!-- Subtitle -->
+    <text x="600" y="272" text-anchor="middle" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif" font-size="20" font-weight="500" fill="#d8d4f2" letter-spacing="0.01em">AI-Powered Codebase Intelligence Platform — 12 Phases, Zero LangChain</text>
+
+    <!-- Prominent Vibe Coded + Author Attribution Ribbon -->
+    <rect x="236" y="300" width="728" height="44" rx="22" fill="url(#ribbon-grad)" stroke="#c4b5fd" stroke-opacity="0.48" stroke-width="1.2"/>
+    <text x="600" y="327" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="13.5" font-weight="600" fill="#f5f3ff" letter-spacing="0.04em">ENTIRE PROJECT IS VIBE CODED  ·  SYSTEM DESIGN &amp; ARCHITECTURE BY ABHINAV JHA</text>
+
+    <!-- Bottom numeric strip -->
+    <g font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="12" fill="#b4acd6" text-anchor="middle">
+      <text x="240" y="394">90 Files · 25,299 Lines</text>
+      <text x="480" y="394">12 Architectural Phases</text>
+      <text x="720" y="394">11 LLM Providers · BYOK</text>
+      <text x="960" y="394">198 Automated Tests</text>
+    </g>
+
+    <!-- Travelling shimmer beam along bottom edge -->
+    <rect class="shimmer-bar anim" x="0" y="436" width="260" height="4" fill="url(#prism-grad)" opacity="0.85"/>
+  </g>
+  <rect x="0.75" y="0.75" width="1198.5" height="438.5" rx="20" fill="none" stroke="#a78bfa" stroke-opacity="0.28" stroke-width="1.5"/>
+</svg>

@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 180" width="1200" height="180" role="img" aria-label="Repolytix Footer — Architected by Abhinav Jha">
+  <defs>
+    <linearGradient id="fw-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#060510"/>
+      <stop offset="100%" stop-color="#0f0b24"/>
+    </linearGradient>
+    <linearGradient id="fw-line" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58a6ff" stop-opacity="0.1"/>
+      <stop offset="50%" stop-color="#c084fc" stop-opacity="0.85"/>
+      <stop offset="100%" stop-color="#34d399" stop-opacity="0.1"/>
+    </linearGradient>
+    <style>
+      @media (prefers-reduced-motion: reduce) { .fw-a { animation: none !important; } }
+      .fw-drift { animation: fwShift 9s ease-in-out infinite alternate; }
+      @keyframes fwShift { from { transform: translateX(-30px); } to { transform: translateX(30px); } }
+    </style>
+  </defs>
+  <rect width="1200" height="180" rx="18" fill="url(#fw-bg)" stroke="#a78bfa" stroke-opacity="0.22" stroke-width="1.5"/>
+  <g class="fw-drift fw-a">
+    <path d="M-40,126 C200,90 420,162 680,122 C940,82 1080,148 1240,118 L1240,190 L-40,190 Z" fill="url(#fw-line)" opacity="0.12"/>
+    <path d="M-40,126 C200,90 420,162 680,122 C940,82 1080,148 1240,118" fill="none" stroke="url(#fw-line)" stroke-width="1.8"/>
+  </g>
+  <text x="600" y="64" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="24" font-weight="700" fill="#f3f0ff">Repolytix</text>
+  <text x="600" y="96" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="13" fill="#c4b5fd">Entire Project Vibe Coded  ·  System Design &amp; Architecture by Abhinav Jha</text>
+  <text x="600" y="132" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="12.5" fill="#9b93b8">MIT License · Copyright (c) 2026 Abhinav Jha · github.com/abhinavxjha/Repolytix</text>
+</svg>

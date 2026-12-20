@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 540" width="1200" height="540" role="img" aria-label="Repolytix 12-Phase End-to-End Architecture Pipeline">
+  <defs>
+    <linearGradient id="ap-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#070612"/>
+      <stop offset="100%" stop-color="#0d0a1f"/>
+    </linearGradient>
+    <linearGradient id="ap-line" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58a6ff"/>
+      <stop offset="50%" stop-color="#a78bfa"/>
+      <stop offset="100%" stop-color="#34d399"/>
+    </linearGradient>
+    <style>
+      @media (prefers-reduced-motion: reduce) { .ap-a { animation: none !important; } }
+      .ap-dash { stroke-dasharray: 6 6; animation: apFlow 1.6s linear infinite; }
+      .ap-pulse { animation: apPulse 2.8s ease-in-out infinite; }
+      @keyframes apFlow { from { stroke-dashoffset: 24; } to { stroke-dashoffset: 0; } }
+      @keyframes apPulse { 0%, 100% { opacity: 0.72; } 50% { opacity: 1; } }
+    </style>
+  </defs>
+
+  <rect width="1200" height="540" rx="18" fill="url(#ap-bg)" stroke="#a78bfa" stroke-opacity="0.25" stroke-width="1.5"/>
+  <text x="600" y="42" text-anchor="middle" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" fill="#f3f0ff">12-Phase End-to-End Codebase Intelligence Pipeline</text>
+  <text x="600" y="66" text-anchor="middle" font-family="ui-monospace, Menlo, monospace" font-size="12" fill="#9b93b8">Static Analysis Only · Zero Repository Execution · Modular Python 3.11+ Core + React/TS Cosmic UI</text>
+
+  <!-- Row 1 connectors -->
+  <path class="ap-dash ap-a" d="M 275 152 L 315 152" stroke="#58a6ff" stroke-width="2" fill="none"/>
+  <path class="ap-dash ap-a" d="M 575 152 L 615 152" stroke="#8b5cf6" stroke-width="2" fill="none"/>
+  <path class="ap-dash ap-a" d="M 875 152 L 915 152" stroke="#a855f7" stroke-width="2" fill="none"/>
+  <!-- Turn down from Row 1 to Row 2 -->
+  <path class="ap-dash ap-a" d="M 1045 204 L 1045 232 L 155 232 L 155 256" stroke="url(#ap-line)" stroke-width="2" fill="none"/>
+
+  <!-- Row 2 connectors -->
+  <path class="ap-dash ap-a" d="M 275 308 L 315 308" stroke="#c084fc" stroke-width="2" fill="none"/>
+  <path class="ap-dash ap-a" d="M 575 308 L 615 308" stroke="#e879f9" stroke-width="2" fill="none"/>
+  <path class="ap-dash ap-a" d="M 875 308 L 915 308" stroke="#38bdf8" stroke-width="2" fill="none"/>
+  <!-- Turn down from Row 2 to Row 3 -->
+  <path class="ap-dash ap-a" d="M 1045 360 L 1045 388 L 155 388 L 155 412" stroke="url(#ap-line)" stroke-width="2" fill="none"/>
+
+  <!-- Row 3 connectors -->
+  <path class="ap-dash ap-a" d="M 275 464 L 315 464" stroke="#60a5fa" stroke-width="2" fill="none"/>
+  <path class="ap-dash ap-a" d="M 575 464 L 615 464" stroke="#a78bfa" stroke-width="2" fill="none"/>
+  <path class="ap-dash ap-a" d="M 875 464 L 915 464" stroke="#34d399" stroke-width="2" fill="none"/>
+
+  <!-- Traveling packets -->
+  <circle r="4.5" fill="#58a6ff">
+    <animateMotion dur="5.5s" repeatCount="indefinite" path="M 155 152 L 1045 152 L 1045 232 L 155 232 L 155 308 L 1045 308 L 1045 388 L 155 388 L 155 464 L 1045 464"/>
+  </circle>
+  <circle r="4.5" fill="#34d399">
+    <animateMotion dur="5.5s" begin="2.75s" repeatCount="indefinite" path="M 155 152 L 1045 152 L 1045 232 L 155 232 L 155 308 L 1045 308 L 1045 388 L 155 388 L 155 464 L 1045 464"/>
+  </circle>
+
+  <!-- Row 1 Nodes -->
+  <g font-family="system-ui, -apple-system, sans-serif">
+    <rect x="35" y="100" width="240" height="104" rx="12" fill="#110e24" stroke="#58a6ff" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="53" y="126" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#58a6ff">PHASE 01 · app/ingestion/</text>
+    <text x="53" y="150" font-size="15.5" font-weight="700" fill="#f3f0ff">Repository Ingestion</text>
+    <text x="53" y="171" font-size="12" fill="#b4acd6">GitHub HTTPS clone · Symlink guard</text>
+    <text x="53" y="188" font-size="12" fill="#9b93b8">2 GB cap · 60+ ext · 24 skip dirs</text>
+
+    <rect x="315" y="100" width="260" height="104" rx="12" fill="#110e24" stroke="#8b5cf6" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="333" y="126" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#a78bfa">PHASE 02 &amp; 2.5 · app/parsing/</text>
+    <text x="333" y="150" font-size="15.5" font-weight="700" fill="#f3f0ff">Tree-sitter AST &amp; Symbols</text>
+    <text x="333" y="171" font-size="12" fill="#b4acd6">Multi-lang CST · Iterative stack walk</text>
+    <text x="333" y="188" font-size="12" fill="#9b93b8">Classes, methods, decorators, imports</text>
+
+    <rect x="615" y="100" width="260" height="104" rx="12" fill="#110e24" stroke="#a855f7" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="633" y="126" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#c084fc">PHASE 03 · app/analysis/</text>
+    <text x="633" y="150" font-size="15.5" font-weight="700" fill="#f3f0ff">Import &amp; Dependency Graph</text>
+    <text x="633" y="171" font-size="12" fill="#b4acd6">PEP 503 manifests · ast.parse setup.py</text>
+    <text x="633" y="188" font-size="12" fill="#9b93b8">Iterative Tarjan SCC cycle detection</text>
+
+    <rect x="915" y="100" width="250" height="104" rx="12" fill="#110e24" stroke="#d946ef" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="933" y="126" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#e879f9">PHASE 04 · app/chunking/</text>
+    <text x="933" y="150" font-size="15.5" font-weight="700" fill="#f3f0ff">Semantic Code Chunking</text>
+    <text x="933" y="171" font-size="12" fill="#b4acd6">2000 char max · 2-line overlap</text>
+    <text x="933" y="188" font-size="12" fill="#9b93b8">Class summaries · Structural headers</text>
+  </g>
+
+  <!-- Row 2 Nodes -->
+  <g font-family="system-ui, -apple-system, sans-serif">
+    <rect x="35" y="256" width="240" height="104" rx="12" fill="#110e24" stroke="#c084fc" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="53" y="282" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#c084fc">PHASE 05 · app/indexing/</text>
+    <text x="53" y="306" font-size="15.5" font-weight="700" fill="#f3f0ff">Embeddings &amp; Dual Stores</text>
+    <text x="53" y="327" font-size="12" fill="#b4acd6">BLAKE2b 384d or MiniLM-L6-v2</text>
+    <text x="53" y="344" font-size="12" fill="#9b93b8">Chroma/Memory + SQLite diff sync</text>
+
+    <rect x="315" y="256" width="260" height="104" rx="12" fill="#110e24" stroke="#e879f9" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="333" y="282" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#e879f9">PHASE 06 · app/retrieval/</text>
+    <text x="333" y="306" font-size="15.5" font-weight="700" fill="#f3f0ff">Hybrid Retrieval Engine</text>
+    <text x="333" y="327" font-size="12" fill="#b4acd6">Vector + Weighted BM25 + RRF (k=60)</text>
+    <text x="333" y="344" font-size="12" fill="#9b93b8">32 synonyms · Graph expansion</text>
+
+    <rect x="615" y="256" width="260" height="104" rx="12" fill="#110e24" stroke="#38bdf8" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="633" y="282" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#38bdf8">PHASE 07 · app/rag/</text>
+    <text x="633" y="306" font-size="15.5" font-weight="700" fill="#f3f0ff">Custom RAG (No LangChain)</text>
+    <text x="633" y="327" font-size="12" fill="#b4acd6">&lt;source&gt; isolation · 11 LLM providers</text>
+    <text x="633" y="344" font-size="12" fill="#9b93b8">CitationValidator · Token budgeting</text>
+
+    <rect x="915" y="256" width="250" height="104" rx="12" fill="#110e24" stroke="#60a5fa" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="933" y="282" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#60a5fa">PHASE 08 · app/api/</text>
+    <text x="933" y="306" font-size="15.5" font-weight="700" fill="#f3f0ff">Backend API &amp; Async Jobs</text>
+    <text x="933" y="327" font-size="12" fill="#b4acd6">10 REST endpoints · FastAPI adapter</text>
+    <text x="933" y="344" font-size="12" fill="#9b93b8">60 req/60s sliding-window limiter</text>
+  </g>
+
+  <!-- Row 3 Nodes -->
+  <g font-family="system-ui, -apple-system, sans-serif">
+    <rect x="35" y="412" width="240" height="104" rx="12" fill="#110e24" stroke="#60a5fa" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="53" y="438" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#60a5fa">PHASE 09 · frontend/</text>
+    <text x="53" y="462" font-size="15.5" font-weight="700" fill="#f3f0ff">React + TS Cosmic UI</text>
+    <text x="53" y="483" font-size="12" fill="#b4acd6">Starfield canvas · Silk aurora SVGs</text>
+    <text x="53" y="500" font-size="12" fill="#9b93b8">Concentric graph · sessionStorage BYOK</text>
+
+    <rect x="315" y="412" width="260" height="104" rx="12" fill="#110e24" stroke="#a78bfa" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="333" y="438" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#a78bfa">PHASE 10 · app/intelligence/</text>
+    <text x="333" y="462" font-size="15.5" font-weight="700" fill="#f3f0ff">Advanced Intelligence</text>
+    <text x="333" y="483" font-size="12" fill="#b4acd6">Architecture layers · Blast radius</text>
+    <text x="333" y="500" font-size="12" fill="#9b93b8">0–100 Health grade · PR Review</text>
+
+    <rect x="615" y="412" width="260" height="104" rx="12" fill="#110e24" stroke="#2dd4bf" stroke-opacity="0.55" stroke-width="1.4"/>
+    <text x="633" y="438" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#2dd4bf">PHASE 11 · app/infrastructure/</text>
+    <text x="633" y="462" font-size="15.5" font-weight="700" fill="#f3f0ff">Production Infrastructure</text>
+    <text x="633" y="483" font-size="12" fill="#b4acd6">TTLCache LRU · MetricsRegistry</text>
+    <text x="633" y="500" font-size="12" fill="#9b93b8">Postgres JSONB DDL · LocalStorage</text>
+
+    <rect x="915" y="412" width="250" height="104" rx="12" fill="#110e24" stroke="#34d399" stroke-opacity="0.65" stroke-width="1.5"/>
+    <text x="933" y="438" font-family="ui-monospace, Menlo, monospace" font-size="11" fill="#34d399">PHASE 12 · tests/ &amp; CI</text>
+    <text x="933" y="462" font-size="15.5" font-weight="700" fill="#f3f0ff">Verification &amp; Deploy</text>
+    <text x="933" y="483" font-size="12" fill="#b4acd6">23 suites · 198 pytest functions</text>
+    <text x="933" y="500" font-size="12" fill="#9b93b8">Slim / ML Docker · GitHub Actions</text>
+  </g>
+</svg>
