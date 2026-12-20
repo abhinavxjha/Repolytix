@@ -147,6 +147,7 @@ class RAGConfig:
     temperature: float = 0.1
     max_output_tokens: int = 800
     refuse_without_context: bool = True
+    min_semantic_score: float = 0.0
     require_citations_when_context_present: bool = True
     include_dependency_context: bool = True
     min_grounding_score: float = 0.6

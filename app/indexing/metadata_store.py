@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
+import threading
 from pathlib import Path
 from typing import Sequence
 
@@ -68,8 +69,12 @@ class SQLiteMetadataStore:
             resolved.parent.mkdir(parents=True, exist_ok=True)
             self._db_path = str(resolved)
 
+        self._lock = threading.RLock()
         try:
-            self._connection = sqlite3.connect(self._db_path)
+            self._connection = sqlite3.connect(
+                self._db_path,
+                check_same_thread=False,
+            )
             self._connection.row_factory = sqlite3.Row
             self._connection.execute("PRAGMA foreign_keys = ON;")
             self._connection.executescript(_SCHEMA_SQL)
@@ -86,10 +91,11 @@ class SQLiteMetadataStore:
         self.close()
 
     def close(self) -> None:
-        try:
-            self._connection.close()
-        except sqlite3.Error:
-            pass
+        with self._lock:
+            try:
+                self._connection.close()
+            except sqlite3.Error:
+                pass
 
     # --------------------------------------------------------
     # Repository Metadata

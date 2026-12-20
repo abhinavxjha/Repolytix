@@ -1,0 +1,155 @@
+from __future__ import annotations
+
+import importlib
+from typing import Any
+
+from app.api.models import APIError
+from app.api.service import RepolytixBackendService
+
+
+def create_fastapi_app(
+    service: RepolytixBackendService,
+    *,
+    title: str = "Repolytix API",
+    version: str = "0.1.0",
+) -> Any:
+    """
+    Create a FastAPI application wired to `RepolytixBackendService`.
+
+    FastAPI is imported lazily so core library code and offline tests do not
+    require installing web framework packages until serving HTTP traffic.
+    """
+    try:
+        fastapi = importlib.import_module("fastapi")
+        responses = importlib.import_module("fastapi.responses")
+    except ImportError as exc:
+        raise RuntimeError(
+            "fastapi is not installed. Install it with: pip install fastapi uvicorn"
+        ) from exc
+
+    app = fastapi.FastAPI(
+        title=title,
+        version=version,
+        description="AI-powered codebase intelligence platform API.",
+    )
+    json_response = responses.JSONResponse
+
+    @app.exception_handler(APIError)
+    async def handle_api_error(_request: Any, exc: APIError) -> Any:
+        return json_response(
+            status_code=exc.status_code,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    def _extract_auth(request: Any) -> Any:
+        api_key = request.headers.get("x-api-key")
+        if not api_key:
+            auth_header = request.headers.get("authorization", "")
+            if auth_header.lower().startswith("bearer "):
+                api_key = auth_header[7:].strip()
+        client_host = request.client.host if request.client else None
+        return service.authorize(api_key, client_id=client_host)
+
+    @app.get("/health", tags=["system"])
+    def health() -> dict[str, Any]:
+        return service.health()
+
+    @app.post("/api/v1/repositories", tags=["repositories"], status_code=201)
+    async def submit_repository(request: Any) -> Any:
+        auth = _extract_auth(request)
+        payload = await request.json()
+        url = payload.get("url")
+        local_path = payload.get("local_path")
+        auto_index = bool(payload.get("auto_index", True))
+
+        if url:
+            repo, job = service.register_github_repository(
+                auth, url, auto_index=auto_index
+            )
+        elif local_path:
+            repo, job = service.register_local_repository(
+                auth,
+                local_path,
+                name=payload.get("name"),
+                auto_index=auto_index,
+            )
+        else:
+            return json_response(
+                status_code=400,
+                content={"error": "BadRequestError", "detail": "Provide 'url' or 'local_path'."},
+            )
+
+        return {
+            "repository": repo.to_dict(),
+            "job": job.to_dict() if job is not None else None,
+        }
+
+    @app.get("/api/v1/repositories", tags=["repositories"])
+    def list_repositories(request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        return {
+            "repositories": [r.to_dict() for r in service.list_repositories(auth)]
+        }
+
+    @app.get("/api/v1/repositories/{repository_id}", tags=["repositories"])
+    def get_repository(repository_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        return service.get_repository(auth, repository_id).to_dict()
+
+    @app.delete("/api/v1/repositories/{repository_id}", tags=["repositories"])
+    def delete_repository(repository_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        service.delete_repository(auth, repository_id)
+        return {"deleted": True, "repository_id": repository_id}
+
+    @app.post("/api/v1/repositories/{repository_id}/index", tags=["indexing"], status_code=202)
+    async def trigger_index(repository_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        body = await request.body()
+        full_rebuild = False
+        if body:
+            payload = await request.json()
+            full_rebuild = bool(payload.get("full_rebuild", False))
+        job = service.start_indexing(auth, repository_id, full_rebuild=full_rebuild)
+        return job.to_dict()
+
+    @app.get("/api/v1/repositories/{repository_id}/graph", tags=["analysis"])
+    def get_graph(repository_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        return service.get_dependency_graph(auth, repository_id)
+
+    @app.get("/api/v1/jobs/{job_id}", tags=["indexing"])
+    def get_job(job_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        return service.get_job(auth, job_id).to_dict()
+
+    @app.post("/api/v1/repositories/{repository_id}/search", tags=["retrieval"])
+    async def search_repository(repository_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        payload = await request.json()
+        return service.search(
+            auth,
+            repository_id,
+            query=str(payload.get("query", "")),
+            mode=str(payload.get("mode", "hybrid")),
+            fusion_method=str(payload.get("fusion_method", "rrf")),
+            top_k=int(payload.get("top_k", 10)),
+            file_path_prefix=payload.get("file_path_prefix"),
+            kinds=tuple(payload.get("kinds") or ()),
+            enable_dependency_expansion=bool(
+                payload.get("enable_dependency_expansion", True)
+            ),
+        )
+
+    @app.post("/api/v1/repositories/{repository_id}/query", tags=["rag"])
+    async def query_repository(repository_id: str, request: Any) -> dict[str, Any]:
+        auth = _extract_auth(request)
+        payload = await request.json()
+        return service.query_rag(
+            auth,
+            repository_id,
+            question=str(payload.get("question", "")),
+            session_id=payload.get("session_id"),
+        )
+
+    return app

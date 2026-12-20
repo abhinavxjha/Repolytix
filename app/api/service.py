@@ -1,0 +1,408 @@
+from __future__ import annotations
+
+import threading
+from dataclasses import asdict
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any
+
+from app.analysis import DependencyAnalysisResult, DependencyAnalyzer
+from app.api.jobs import BackgroundJobManager
+from app.api.models import (
+    AuthContext,
+    BackendConfig,
+    BadRequestError,
+    ConflictError,
+    JobRecord,
+    NotFoundError,
+    RepositoryRecord,
+)
+from app.api.security import APIKeyAuthenticator, SlidingWindowRateLimiter
+from app.chunking import SemanticCodeChunker
+from app.indexing import RepositoryIndexer, derive_repository_id
+from app.ingestion.repository import RepositoryError, RepositoryManager
+from app.rag import RAGConfig, RAGPipeline
+from app.retrieval import (
+    FusionMethod,
+    RetrievalConfig,
+    RetrievalEngine,
+    RetrievalFilter,
+    RetrievalMode,
+)
+
+
+def _utc_now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+class RepolytixBackendService:
+    """
+    Framework-independent backend orchestrating repository submission,
+    background indexing, dependency graph retrieval, hybrid code search,
+    grounded RAG Q&A, authentication, rate limiting, and tenant isolation.
+    """
+
+    def __init__(
+        self,
+        *,
+        repository_manager: RepositoryManager,
+        dependency_analyzer: DependencyAnalyzer,
+        chunker: SemanticCodeChunker,
+        indexer: RepositoryIndexer,
+        retrieval_engine: RetrievalEngine,
+        rag_pipeline: RAGPipeline | None = None,
+        authenticator: APIKeyAuthenticator | None = None,
+        rate_limiter: SlidingWindowRateLimiter | None = None,
+        job_manager: BackgroundJobManager | None = None,
+        config: BackendConfig | None = None,
+    ) -> None:
+        self._config = config or BackendConfig()
+        self._repo_manager = repository_manager
+        self._dependency_analyzer = dependency_analyzer
+        self._chunker = chunker
+        self._indexer = indexer
+        self._retrieval_engine = retrieval_engine
+        self._rag_pipeline = rag_pipeline
+        self._authenticator = authenticator or APIKeyAuthenticator(
+            require_auth=self._config.require_auth,
+            default_tenant_id=self._config.default_tenant_id,
+        )
+        self._rate_limiter = rate_limiter or SlidingWindowRateLimiter(
+            max_requests=self._config.rate_limit_requests,
+            window_seconds=self._config.rate_limit_window_seconds,
+        )
+        self._job_manager = job_manager or BackgroundJobManager(
+            max_workers=self._config.max_worker_threads
+        )
+
+        self._lock = threading.RLock()
+        self._index_lock = threading.Lock()
+        self._repositories: dict[str, RepositoryRecord] = {}
+        self._dependency_results: dict[str, DependencyAnalysisResult] = {}
+
+    def shutdown(self, wait: bool = True) -> None:
+        self._job_manager.shutdown(wait=wait)
+
+    # --------------------------------------------------------
+    # Security Helpers
+    # --------------------------------------------------------
+
+    def authorize(self, api_key: str | None, client_id: str | None = None) -> AuthContext:
+        """Authenticate the caller and enforce sliding-window rate limits."""
+        auth = self._authenticator.authenticate(api_key)
+        limiter_key = f"{auth.tenant_id}:{auth.api_key_id}:{client_id or 'global'}"
+        self._rate_limiter.check(limiter_key)
+        return auth
+
+    def health(self) -> dict[str, Any]:
+        with self._lock:
+            repo_count = len(self._repositories)
+        return {
+            "status": "ok",
+            "repositories": repo_count,
+            "rag_enabled": self._rag_pipeline is not None,
+        }
+
+    # --------------------------------------------------------
+    # Repository Management
+    # --------------------------------------------------------
+
+    def register_github_repository(
+        self,
+        auth: AuthContext,
+        url: str,
+        *,
+        auto_index: bool = True,
+    ) -> tuple[RepositoryRecord, JobRecord | None]:
+        """Validate and clone a public GitHub URL, optionally queuing indexing."""
+        try:
+            normalized = self._repo_manager.validate_url(url)
+            cloned_path = self._repo_manager.clone(normalized)
+        except RepositoryError as exc:
+            raise BadRequestError(str(exc)) from exc
+
+        record = self._create_repository_record(
+            auth=auth,
+            name=cloned_path.name,
+            source_url=normalized,
+            local_path=cloned_path,
+        )
+        job = self.start_indexing(auth, record.repository_id) if auto_index else None
+        return record, job
+
+    def register_local_repository(
+        self,
+        auth: AuthContext,
+        repository_path: str | Path,
+        *,
+        name: str | None = None,
+        auto_index: bool = False,
+    ) -> tuple[RepositoryRecord, JobRecord | None]:
+        """Register an existing local directory for analysis and querying."""
+        try:
+            resolved = Path(repository_path).expanduser().resolve(strict=True)
+        except (OSError, RuntimeError, TypeError) as exc:
+            raise BadRequestError(f"Invalid repository path: {exc}") from exc
+
+        if not resolved.is_dir():
+            raise BadRequestError("Repository path must be a directory.")
+
+        record = self._create_repository_record(
+            auth=auth,
+            name=name or resolved.name,
+            source_url=None,
+            local_path=resolved,
+        )
+        job = self.start_indexing(auth, record.repository_id) if auto_index else None
+        return record, job
+
+    def _create_repository_record(
+        self,
+        *,
+        auth: AuthContext,
+        name: str,
+        source_url: str | None,
+        local_path: Path,
+    ) -> RepositoryRecord:
+        repo_id = derive_repository_id(f"{auth.tenant_id}:{local_path}")
+        with self._lock:
+            if repo_id in self._repositories:
+                raise ConflictError(
+                    f"Repository '{name}' is already registered ({repo_id})."
+                )
+            record = RepositoryRecord(
+                repository_id=repo_id,
+                tenant_id=auth.tenant_id,
+                name=name,
+                source_url=source_url,
+                local_path=str(local_path),
+                created_at=_utc_now(),
+            )
+            self._repositories[repo_id] = record
+            return record
+
+    def list_repositories(self, auth: AuthContext) -> tuple[RepositoryRecord, ...]:
+        with self._lock:
+            repos = [
+                rec
+                for rec in self._repositories.values()
+                if rec.tenant_id == auth.tenant_id
+            ]
+        repos.sort(key=lambda r: (r.name.casefold(), r.repository_id))
+        return tuple(repos)
+
+    def get_repository(self, auth: AuthContext, repository_id: str) -> RepositoryRecord:
+        with self._lock:
+            record = self._repositories.get(repository_id)
+        if record is None or record.tenant_id != auth.tenant_id:
+            raise NotFoundError(f"Repository '{repository_id}' not found.")
+        return record
+
+    def delete_repository(self, auth: AuthContext, repository_id: str) -> None:
+        record = self.get_repository(auth, repository_id)
+        with self._index_lock:
+            self._indexer.delete_repository(record.repository_id)
+            self._retrieval_engine.delete_repository(record.repository_id)
+            if self._rag_pipeline is not None:
+                self._rag_pipeline.history.clear_repository(record.repository_id)
+
+        with self._lock:
+            self._repositories.pop(record.repository_id, None)
+            self._dependency_results.pop(record.repository_id, None)
+
+    # --------------------------------------------------------
+    # Indexing & Background Jobs
+    # --------------------------------------------------------
+
+    def start_indexing(
+        self,
+        auth: AuthContext,
+        repository_id: str,
+        *,
+        full_rebuild: bool = False,
+    ) -> JobRecord:
+        record = self.get_repository(auth, repository_id)
+        return self._job_manager.submit(
+            tenant_id=auth.tenant_id,
+            repository_id=record.repository_id,
+            job_type="index_repository",
+            task=lambda: self.index_repository_sync(
+                auth,
+                record.repository_id,
+                full_rebuild=full_rebuild,
+            ),
+        )
+
+    def index_repository_sync(
+        self,
+        auth: AuthContext,
+        repository_id: str,
+        *,
+        full_rebuild: bool = False,
+    ) -> dict[str, Any]:
+        record = self.get_repository(auth, repository_id)
+        repo_path = Path(record.local_path)
+
+        dep_result = self._dependency_analyzer.analyze(repo_path)
+        chunk_result = self._chunker.chunk_repository(
+            repo_path,
+            dependency_result=dep_result,
+        )
+
+        with self._index_lock:
+            idx_result = self._indexer.index_chunking_result(
+                repository_id=record.repository_id,
+                chunking_result=chunk_result,
+                repository_root=repo_path,
+                full_rebuild=full_rebuild,
+            )
+            self._retrieval_engine.register_repository(
+                record.repository_id,
+                chunk_result.chunks,
+                dependency_graph=dep_result.graph,
+            )
+
+        with self._lock:
+            self._dependency_results[record.repository_id] = dep_result
+            self._repositories[record.repository_id] = RepositoryRecord(
+                repository_id=record.repository_id,
+                tenant_id=record.tenant_id,
+                name=record.name,
+                source_url=record.source_url,
+                local_path=record.local_path,
+                created_at=record.created_at,
+                indexed=True,
+                chunk_count=idx_result.statistics.total_indexed_chunks,
+                module_count=len(dep_result.module_discovery.modules),
+                last_indexed_at=idx_result.indexed_at,
+            )
+
+        return {
+            "indexing": idx_result.to_dict(),
+            "dependency_statistics": (
+                asdict(dep_result.statistics)
+                if dep_result.statistics is not None
+                else None
+            ),
+        }
+
+    def get_job(self, auth: AuthContext, job_id: str) -> JobRecord:
+        return self._job_manager.get(job_id, tenant_id=auth.tenant_id)
+
+    def wait_for_job(self, job_id: str, timeout: float = 30.0) -> None:
+        self._job_manager.wait(job_id, timeout=timeout)
+
+    def list_jobs(
+        self,
+        auth: AuthContext,
+        repository_id: str | None = None,
+    ) -> tuple[JobRecord, ...]:
+        if repository_id is not None:
+            self.get_repository(auth, repository_id)
+        return self._job_manager.list_jobs(
+            tenant_id=auth.tenant_id,
+            repository_id=repository_id,
+        )
+
+    # --------------------------------------------------------
+    # Dependency Graph, Search & RAG Queries
+    # --------------------------------------------------------
+
+    def get_dependency_graph(
+        self,
+        auth: AuthContext,
+        repository_id: str,
+    ) -> dict[str, Any]:
+        record = self.get_repository(auth, repository_id)
+        with self._lock:
+            dep_result = self._dependency_results.get(record.repository_id)
+        if dep_result is None:
+            raise NotFoundError(
+                f"Repository '{repository_id}' has not been indexed yet."
+            )
+
+        return {
+            "repository_id": record.repository_id,
+            "graph": dep_result.graph.to_dict(),
+            "cyclic_components": [
+                {"nodes": list(c.nodes), "edges": [list(e) for e in c.edges]}
+                for c in dep_result.cyclic_components
+            ],
+            "self_imports": list(dep_result.self_imports),
+            "statistics": (
+                asdict(dep_result.statistics)
+                if dep_result.statistics is not None
+                else None
+            ),
+        }
+
+    def search(
+        self,
+        auth: AuthContext,
+        repository_id: str,
+        query: str,
+        *,
+        mode: str = "hybrid",
+        fusion_method: str = "rrf",
+        top_k: int = 10,
+        file_path_prefix: str | None = None,
+        kinds: tuple[str, ...] = (),
+        enable_dependency_expansion: bool = True,
+    ) -> dict[str, Any]:
+        record = self.get_repository(auth, repository_id)
+        if not record.indexed:
+            raise BadRequestError(
+                f"Repository '{repository_id}' must be indexed before searching."
+            )
+
+        try:
+            parsed_mode = RetrievalMode(mode)
+            parsed_fusion = FusionMethod(fusion_method)
+        except ValueError as exc:
+            raise BadRequestError(str(exc)) from exc
+
+        cfg = RetrievalConfig(
+            mode=parsed_mode,
+            fusion_method=parsed_fusion,
+            top_k=top_k,
+            enable_dependency_expansion=enable_dependency_expansion,
+        )
+        flt = RetrievalFilter(
+            file_path_prefix=file_path_prefix,
+            kinds=kinds,
+        )
+        with self._index_lock:
+            result = self._retrieval_engine.retrieve(
+                record.repository_id,
+                query,
+                config=cfg,
+                retrieval_filter=flt,
+            )
+        return result.to_dict()
+
+    def query_rag(
+        self,
+        auth: AuthContext,
+        repository_id: str,
+        question: str,
+        *,
+        session_id: str | None = None,
+        config: RAGConfig | None = None,
+    ) -> dict[str, Any]:
+        record = self.get_repository(auth, repository_id)
+        if not record.indexed:
+            raise BadRequestError(
+                f"Repository '{repository_id}' must be indexed before querying."
+            )
+        if self._rag_pipeline is None:
+            raise BadRequestError("RAG pipeline is not configured on this server.")
+
+        scoped_session = f"{auth.tenant_id}:{session_id}" if session_id else None
+        with self._index_lock:
+            response = self._rag_pipeline.ask(
+                record.repository_id,
+                question,
+                session_id=scoped_session,
+                config=config,
+            )
+        return response.to_dict()
