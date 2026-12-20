@@ -379,3 +379,37 @@ def test_app_main_create_app_wiring(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert "/api/v1/repositories/{repository_id}/graph" in route_paths
     assert "/api/v1/repositories/{repository_id}/search" in route_paths
 
+
+def test_app_main_lightweight_mode_end_to_end(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    pytest.importorskip("fastapi")
+    monkeypatch.setenv("REPOLYTIX_STORAGE_DIR", str(tmp_path / "repos"))
+    monkeypatch.setenv("REPOLYTIX_METADATA_DB", str(tmp_path / "meta.db"))
+    monkeypatch.setenv("REPOLYTIX_CHROMA_DIR", str(tmp_path / "chroma"))
+    monkeypatch.setenv("REPOLYTIX_EMBEDDING_PROVIDER", "lightweight")
+    monkeypatch.setenv("REPOLYTIX_VECTOR_STORE", "memory")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    sample_repo = tmp_path / "demo_repo"
+    _create_sample_repo(sample_repo)
+
+    from app.infrastructure import AppSettings
+    from app.main import build_service
+
+    service, metadata_store = build_service(AppSettings.from_env())
+    try:
+        health = service.health()
+        assert health["embedding_backend"] == "lightweight"
+        assert health["vector_store_backend"] == "memory"
+
+        repo, job = service.register_local_repository(sample_repo, auto_index=True)
+        assert job is not None
+        service.wait_for_job(job.job_id)
+        assert service.get_repository(repo.repository_id).indexed is True
+        results = service.search(repo.repository_id, "verify_token", mode="hybrid", top_k=3)
+        assert results["hits"][0]["file_path"] == "app/auth.py"
+    finally:
+        service.shutdown(wait=True)
+        metadata_store.close()
+

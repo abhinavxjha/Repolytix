@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+from collections import Counter
+import hashlib
 import importlib
 import math
+import re
 import time
 from typing import Any, Protocol, Sequence, runtime_checkable
 
@@ -67,6 +70,94 @@ class EmbeddingProvider(Protocol):
         batch_size: int = 32,
         normalize: bool = True,
     ) -> list[tuple[float, ...]]: ...
+
+
+_CAMEL_BOUNDARY_RE = re.compile(r"([a-z0-9])([A-Z])")
+_ACRONYM_BOUNDARY_RE = re.compile(r"([A-Z]+)([A-Z][a-z])")
+_IDENT_TOKEN_RE = re.compile(r"[a-zA-Z0-9]+")
+
+
+def _tokenize_for_hashing(text: str) -> list[str]:
+    expanded = _ACRONYM_BOUNDARY_RE.sub(r"\1 \2", text)
+    expanded = _CAMEL_BOUNDARY_RE.sub(r"\1 \2", expanded)
+    return [tok.lower() for tok in _IDENT_TOKEN_RE.findall(expanded)]
+
+
+def _hash_feature(feature: str, dimension: int) -> tuple[int, float]:
+    digest = hashlib.blake2b(feature.encode("utf-8"), digest_size=8).digest()
+    raw = int.from_bytes(digest, byteorder="big", signed=False)
+    bucket = raw % dimension
+    sign = 1.0 if ((raw >> 63) & 1) == 0 else -1.0
+    return bucket, sign
+
+
+class LightweightHashingEmbeddingProvider:
+    """
+    Zero-dependency, low-memory code embedding provider using signed BLAKE2b
+    feature hashing over identifier-aware tokens, bigrams, and char n-grams.
+
+    Designed for memory-constrained cloud hosts (such as 512 MB free tiers)
+    where loading PyTorch / SentenceTransformers would trigger OOM restarts.
+    """
+
+    def __init__(
+        self,
+        dimension: int = 384,
+        model_name: str = "repolytix-lightweight-hash-384",
+    ) -> None:
+        if dimension <= 0:
+            raise ValueError("dimension must be positive.")
+        if not isinstance(model_name, str) or not model_name.strip():
+            raise ValueError("model_name must be a non-empty string.")
+        self._dimension = dimension
+        self._model_name = model_name.strip()
+
+    @property
+    def model_name(self) -> str:
+        return self._model_name
+
+    @property
+    def dimension(self) -> int:
+        return self._dimension
+
+    def encode(
+        self,
+        texts: Sequence[str],
+        batch_size: int = 32,
+        normalize: bool = True,
+    ) -> list[tuple[float, ...]]:
+        if not texts:
+            return []
+        if batch_size <= 0:
+            raise ValueError("batch_size must be positive.")
+
+        vectors: list[tuple[float, ...]] = []
+        dim = self._dimension
+        for text in texts:
+            tokens = _tokenize_for_hashing(text)
+            if not tokens:
+                vectors.append((0.0,) * dim)
+                continue
+
+            counts: Counter[tuple[str, float]] = Counter()
+            for tok in tokens:
+                counts[(f"t:{tok}", 1.0)] += 1
+                if len(tok) >= 4:
+                    padded = f"<{tok}>"
+                    for size in (3, 4):
+                        for i in range(len(padded) - size + 1):
+                            counts[(f"c{size}:{padded[i : i + size]}", 0.25)] += 1
+
+            for left, right in zip(tokens, tokens[1:]):
+                counts[(f"b:{left}_{right}", 0.65)] += 1
+
+            acc = [0.0] * dim
+            for (feature, weight), freq in counts.items():
+                bucket, sign = _hash_feature(feature, dim)
+                acc[bucket] += sign * weight * (1.0 + math.log(freq))
+
+            vectors.append(normalize_vector(acc) if normalize else tuple(acc))
+        return vectors
 
 
 class SentenceTransformerEmbeddingProvider:

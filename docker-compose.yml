@@ -1,13 +1,15 @@
 services:
   repolytix-backend:
-    build: .
+    build:
+      context: .
+      args:
+        INSTALL_ML: "true"
     container_name: repolytix-backend
     environment:
       REPOLYTIX_ENV: production
       REPOLYTIX_STORAGE_DIR: /data/repositories
       REPOLYTIX_METADATA_DB: /data/repolytix.db
       REPOLYTIX_CHROMA_DIR: /data/chroma
-      REPOLYTIX_REQUIRE_AUTH: "true"
     volumes:
       - repolytix_data:/data
     ports:

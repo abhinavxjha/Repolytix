@@ -57,6 +57,8 @@ class AppSettings:
     storage_dir: str = "data/repositories"
     metadata_db_path: str = "data/repolytix.db"
     chroma_persist_dir: str = "data/chroma"
+    embedding_provider: str = "auto"
+    vector_store: str = "auto"
     embedding_model: str = "sentence-transformers/all-MiniLM-L6-v2"
     llm_provider: str = "gemini"
     llm_model: str = "gemini-2.5-flash"
@@ -76,6 +78,8 @@ class AppSettings:
             storage_dir=src.get("REPOLYTIX_STORAGE_DIR", defaults.storage_dir),
             metadata_db_path=src.get("REPOLYTIX_METADATA_DB", defaults.metadata_db_path),
             chroma_persist_dir=src.get("REPOLYTIX_CHROMA_DIR", defaults.chroma_persist_dir),
+            embedding_provider=src.get("REPOLYTIX_EMBEDDING_PROVIDER", defaults.embedding_provider).strip().lower(),
+            vector_store=src.get("REPOLYTIX_VECTOR_STORE", defaults.vector_store).strip().lower(),
             embedding_model=src.get("REPOLYTIX_EMBEDDING_MODEL", defaults.embedding_model),
             llm_provider=src.get("REPOLYTIX_LLM_PROVIDER", defaults.llm_provider),
             llm_model=src.get("REPOLYTIX_LLM_MODEL", defaults.llm_model),

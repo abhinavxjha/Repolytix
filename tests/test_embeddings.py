@@ -18,6 +18,7 @@ from app.indexing import (
     EmbeddingService,
     EmbeddingTarget,
     EvaluationCase,
+    LightweightHashingEmbeddingProvider,
     SentenceTransformerEmbeddingProvider,
     cosine_similarity,
     normalize_vector,
@@ -118,6 +119,32 @@ def test_embedding_service_batching_and_target_field():
     assert all(r.dimension == 16 for r in records)
     assert all(r.model_name == "test-hash-v1" for r in records)
     assert service.embed_chunks(()) == ()
+
+
+def test_lightweight_hashing_embedding_provider_semantics():
+    provider = LightweightHashingEmbeddingProvider(dimension=384)
+    vectors = provider.encode(
+        [
+            "def verifyAuthToken(token): return check_signature(token)",
+            "authenticate user token signature verification",
+            "def render_invoice_pdf(total_cents): draw_table(total_cents)",
+            "   ",
+        ]
+    )
+    assert len(vectors) == 4
+    assert all(len(v) == 384 for v in vectors)
+    assert math.isclose(sum(x * x for x in vectors[0]), 1.0, abs_tol=1e-6)
+    assert vectors[3] == (0.0,) * 384
+
+    related_sim = cosine_similarity(vectors[0], vectors[1])
+    unrelated_sim = cosine_similarity(vectors[0], vectors[2])
+    assert related_sim > unrelated_sim
+
+    # Deterministic across repeated calls.
+    assert provider.encode(["verifyAuthToken"]) == provider.encode(["verifyAuthToken"])
+
+    with pytest.raises(ValueError):
+        LightweightHashingEmbeddingProvider(dimension=0)
 
 
 def test_embedding_service_validates_bad_provider_outputs():

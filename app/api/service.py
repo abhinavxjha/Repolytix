@@ -60,8 +60,12 @@ class RepolytixBackendService:
         rate_limiter: SlidingWindowRateLimiter | None = None,
         job_manager: BackgroundJobManager | None = None,
         config: BackendConfig | None = None,
+        embedding_backend: str | None = None,
+        vector_store_backend: str | None = None,
     ) -> None:
         self._config = config or BackendConfig()
+        self._embedding_backend = embedding_backend
+        self._vector_store_backend = vector_store_backend
         self._repo_manager = repository_manager
         self._dependency_analyzer = dependency_analyzer
         self._chunker = chunker
@@ -118,6 +122,8 @@ class RepolytixBackendService:
             "rag_enabled": self._rag_pipeline is not None,
             "default_llm_provider": default_provider,
             "default_llm_model": default_model,
+            "embedding_backend": self._embedding_backend,
+            "vector_store_backend": self._vector_store_backend,
         }
 
     def get_llm_providers(self) -> dict[str, Any]:
