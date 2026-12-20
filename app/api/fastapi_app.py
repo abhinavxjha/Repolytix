@@ -1,10 +1,14 @@
-from __future__ import annotations
-
 import importlib
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import Any, Callable
 
-from app.api.models import APIError
+from app.analysis.models import AnalysisError
+from app.api.models import APIError, BadRequestError
 from app.api.service import RepolytixBackendService
+from app.chunking.models import ChunkingError
+from app.indexing.models import IndexingError
+from app.rag.models import LLMProviderError, RAGError
+from app.retrieval.models import RetrievalError
 
 
 def create_fastapi_app(
@@ -12,6 +16,7 @@ def create_fastapi_app(
     *,
     title: str = "Repolytix API",
     version: str = "0.1.0",
+    on_shutdown: Callable[[], None] | None = None,
 ) -> Any:
     """
     Create a FastAPI application wired to `RepolytixBackendService`.
@@ -27,21 +32,85 @@ def create_fastapi_app(
             "fastapi is not installed. Install it with: pip install fastapi uvicorn"
         ) from exc
 
+    Request = fastapi.Request
+    json_response = responses.JSONResponse
+
+    @asynccontextmanager
+    async def lifespan(_app: Any):
+        try:
+            yield
+        finally:
+            if on_shutdown is not None:
+                on_shutdown()
+            else:
+                service.shutdown(wait=True)
+
     app = fastapi.FastAPI(
         title=title,
         version=version,
         description="AI-powered codebase intelligence platform API.",
+        lifespan=lifespan,
     )
-    json_response = responses.JSONResponse
 
     @app.exception_handler(APIError)
-    async def handle_api_error(_request: Any, exc: APIError) -> Any:
+    async def handle_api_error(_request: Request, exc: APIError) -> Any:
         return json_response(
             status_code=exc.status_code,
             content={"error": type(exc).__name__, "detail": str(exc)},
         )
 
-    def _extract_auth(request: Any) -> Any:
+    @app.exception_handler(LLMProviderError)
+    async def handle_llm_error(_request: Request, exc: LLMProviderError) -> Any:
+        return json_response(
+            status_code=502,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    @app.exception_handler(RAGError)
+    async def handle_rag_error(_request: Request, exc: RAGError) -> Any:
+        return json_response(
+            status_code=400,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    @app.exception_handler(RetrievalError)
+    async def handle_retrieval_error(_request: Request, exc: RetrievalError) -> Any:
+        return json_response(
+            status_code=400,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    @app.exception_handler(AnalysisError)
+    async def handle_analysis_error(_request: Request, exc: AnalysisError) -> Any:
+        return json_response(
+            status_code=400,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    @app.exception_handler(ChunkingError)
+    async def handle_chunking_error(_request: Request, exc: ChunkingError) -> Any:
+        return json_response(
+            status_code=400,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    @app.exception_handler(IndexingError)
+    async def handle_indexing_error(_request: Request, exc: IndexingError) -> Any:
+        return json_response(
+            status_code=500,
+            content={"error": type(exc).__name__, "detail": str(exc)},
+        )
+
+    async def _read_json(request: Request) -> dict[str, Any]:
+        try:
+            payload = await request.json()
+        except ValueError as exc:
+            raise BadRequestError("Request body must be valid JSON.") from exc
+        if not isinstance(payload, dict):
+            raise BadRequestError("Request body must be a JSON object.")
+        return payload
+
+    def _extract_auth(request: Request) -> Any:
         api_key = request.headers.get("x-api-key")
         if not api_key:
             auth_header = request.headers.get("authorization", "")
@@ -55,9 +124,9 @@ def create_fastapi_app(
         return service.health()
 
     @app.post("/api/v1/repositories", tags=["repositories"], status_code=201)
-    async def submit_repository(request: Any) -> Any:
+    async def submit_repository(request: Request) -> Any:
         auth = _extract_auth(request)
-        payload = await request.json()
+        payload = await _read_json(request)
         url = payload.get("url")
         local_path = payload.get("local_path")
         auto_index = bool(payload.get("auto_index", True))
@@ -76,7 +145,10 @@ def create_fastapi_app(
         else:
             return json_response(
                 status_code=400,
-                content={"error": "BadRequestError", "detail": "Provide 'url' or 'local_path'."},
+                content={
+                    "error": "BadRequestError",
+                    "detail": "Provide 'url' or 'local_path'.",
+                },
             )
 
         return {
@@ -85,48 +157,52 @@ def create_fastapi_app(
         }
 
     @app.get("/api/v1/repositories", tags=["repositories"])
-    def list_repositories(request: Any) -> dict[str, Any]:
+    def list_repositories(request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
         return {
             "repositories": [r.to_dict() for r in service.list_repositories(auth)]
         }
 
     @app.get("/api/v1/repositories/{repository_id}", tags=["repositories"])
-    def get_repository(repository_id: str, request: Any) -> dict[str, Any]:
+    def get_repository(repository_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
         return service.get_repository(auth, repository_id).to_dict()
 
     @app.delete("/api/v1/repositories/{repository_id}", tags=["repositories"])
-    def delete_repository(repository_id: str, request: Any) -> dict[str, Any]:
+    def delete_repository(repository_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
         service.delete_repository(auth, repository_id)
         return {"deleted": True, "repository_id": repository_id}
 
-    @app.post("/api/v1/repositories/{repository_id}/index", tags=["indexing"], status_code=202)
-    async def trigger_index(repository_id: str, request: Any) -> dict[str, Any]:
+    @app.post(
+        "/api/v1/repositories/{repository_id}/index",
+        tags=["indexing"],
+        status_code=202,
+    )
+    async def trigger_index(repository_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
         body = await request.body()
         full_rebuild = False
         if body:
-            payload = await request.json()
+            payload = await _read_json(request)
             full_rebuild = bool(payload.get("full_rebuild", False))
         job = service.start_indexing(auth, repository_id, full_rebuild=full_rebuild)
         return job.to_dict()
 
     @app.get("/api/v1/repositories/{repository_id}/graph", tags=["analysis"])
-    def get_graph(repository_id: str, request: Any) -> dict[str, Any]:
+    def get_graph(repository_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
         return service.get_dependency_graph(auth, repository_id)
 
     @app.get("/api/v1/jobs/{job_id}", tags=["indexing"])
-    def get_job(job_id: str, request: Any) -> dict[str, Any]:
+    def get_job(job_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
         return service.get_job(auth, job_id).to_dict()
 
     @app.post("/api/v1/repositories/{repository_id}/search", tags=["retrieval"])
-    async def search_repository(repository_id: str, request: Any) -> dict[str, Any]:
+    async def search_repository(repository_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
-        payload = await request.json()
+        payload = await _read_json(request)
         return service.search(
             auth,
             repository_id,
@@ -142,9 +218,9 @@ def create_fastapi_app(
         )
 
     @app.post("/api/v1/repositories/{repository_id}/query", tags=["rag"])
-    async def query_repository(repository_id: str, request: Any) -> dict[str, Any]:
+    async def query_repository(repository_id: str, request: Request) -> dict[str, Any]:
         auth = _extract_auth(request)
-        payload = await request.json()
+        payload = await _read_json(request)
         return service.query_rag(
             auth,
             repository_id,

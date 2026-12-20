@@ -1,15 +1,27 @@
-﻿# Virtual environment
+# Virtual environment
 .venv/
 
 # Environment variables and secrets
 .env
 .env.*
+!.env.example
 
 # Python generated files
 __pycache__/
 *.py[cod]
 .pytest_cache/
 .ruff_cache/
+
+# Local runtime data (cloned repos, SQLite DB, ChromaDB vectors)
+data/
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Frontend dependencies & build output
+frontend/node_modules/
+frontend/dist/
 
 # IDE
 .vscode/

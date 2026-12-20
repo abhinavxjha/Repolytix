@@ -230,3 +230,101 @@ def test_service_rate_limiting_enforced(tmp_path: Path):
         service.shutdown(wait=True)
         metadata_store.close()
 
+
+def test_live_fastapi_routes_with_test_client(tmp_path: Path):
+    testclient_mod = pytest.importorskip("fastapi.testclient")
+    TestClient = testclient_mod.TestClient
+
+    service, metadata_store = _build_service(tmp_path)
+    sample_repo = tmp_path / "http_repo"
+    _create_sample_repo(sample_repo)
+
+    fastapi_app = create_fastapi_app(
+        service,
+        on_shutdown=lambda: (service.shutdown(wait=True), metadata_store.close()),
+    )
+
+    with TestClient(fastapi_app) as client:
+        assert client.get("/health").status_code == 200
+        assert client.get("/health").json()["status"] == "ok"
+
+        # Missing auth rejected with 401.
+        assert client.get("/api/v1/repositories").status_code == 401
+
+        headers = {"X-API-Key": "alpha-key"}
+        # Malformed JSON returns 400 instead of 500.
+        bad_json = client.post(
+            "/api/v1/repositories",
+            headers={**headers, "Content-Type": "application/json"},
+            content="{not valid json",
+        )
+        assert bad_json.status_code == 400
+        submit = client.post(
+            "/api/v1/repositories",
+            headers=headers,
+            json={"local_path": str(sample_repo), "auto_index": True},
+        )
+        assert submit.status_code == 201
+        body = submit.json()
+        repo_id = body["repository"]["repository_id"]
+        job_id = body["job"]["job_id"]
+        service.wait_for_job(job_id)
+
+        job_resp = client.get(f"/api/v1/jobs/{job_id}", headers=headers)
+        assert job_resp.status_code == 200
+        assert job_resp.json()["status"] == "succeeded"
+
+        graph_resp = client.get(f"/api/v1/repositories/{repo_id}/graph", headers=headers)
+        assert graph_resp.status_code == 200
+        assert "app.auth" in graph_resp.json()["graph"]["adjacency"]["app.main"]
+
+        search_resp = client.post(
+            f"/api/v1/repositories/{repo_id}/search",
+            headers=headers,
+            json={"query": "verify_token", "mode": "hybrid", "top_k": 3},
+        )
+        assert search_resp.status_code == 200
+        assert search_resp.json()["hits"][0]["file_path"] == "app/auth.py"
+
+        query_resp = client.post(
+            f"/api/v1/repositories/{repo_id}/query",
+            headers=headers,
+            json={"question": "How does verify_token work?", "session_id": "s1"},
+        )
+        assert query_resp.status_code == 200
+        assert query_resp.json()["grounding"]["is_grounded"] is True
+
+        # Cross-tenant access returns 404.
+        assert (
+            client.get(
+                f"/api/v1/repositories/{repo_id}",
+                headers={"Authorization": "Bearer beta-key"},
+            ).status_code
+            == 404
+        )
+
+        del_resp = client.delete(f"/api/v1/repositories/{repo_id}", headers=headers)
+        assert del_resp.status_code == 200
+        assert del_resp.json()["deleted"] is True
+
+
+def test_app_main_create_app_wiring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    pytest.importorskip("fastapi")
+    monkeypatch.setenv("REPOLYTIX_STORAGE_DIR", str(tmp_path / "repos"))
+    monkeypatch.setenv("REPOLYTIX_METADATA_DB", str(tmp_path / "meta.db"))
+    monkeypatch.setenv("REPOLYTIX_CHROMA_DIR", str(tmp_path / "chroma"))
+    monkeypatch.setenv("REPOLYTIX_DEVICE", "cpu")
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    from app.infrastructure import AppSettings
+    from app.main import create_app
+
+    settings = AppSettings.from_env()
+    live_app = create_app(settings)
+    route_paths = {route.path for route in live_app.routes}
+    assert "/health" in route_paths
+    assert "/api/v1/repositories" in route_paths
+    assert "/api/v1/repositories/{repository_id}/query" in route_paths
+    assert "/api/v1/repositories/{repository_id}/graph" in route_paths
+    assert "/api/v1/repositories/{repository_id}/search" in route_paths
+

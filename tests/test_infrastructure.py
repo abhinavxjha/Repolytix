@@ -15,6 +15,7 @@ from app.infrastructure import (
     POSTGRES_SCHEMA_SQL,
     StorageError,
     TTLCache,
+    load_dotenv_file,
 )
 
 
@@ -88,4 +89,30 @@ def test_metrics_registry_and_postgres_schema():
     assert "CREATE TABLE IF NOT EXISTS indexed_chunks" in POSTGRES_SCHEMA_SQL
     with pytest.raises(ValueError):
         DatabaseConfig(dialect="oracle", dsn="x")
+
+
+def test_load_dotenv_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    env_file = tmp_path / ".env"
+    env_file.write_text(
+        "# comment\n"
+        "REPOLYTIX_TEST_A=alpha\n"
+        'REPOLYTIX_TEST_B="quoted value"\n'
+        "export REPOLYTIX_TEST_C='single'\n"
+        "REPOLYTIX_TEST_EXISTING=from_file\n",
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("REPOLYTIX_TEST_A", raising=False)
+    monkeypatch.delenv("REPOLYTIX_TEST_B", raising=False)
+    monkeypatch.delenv("REPOLYTIX_TEST_C", raising=False)
+    monkeypatch.setenv("REPOLYTIX_TEST_EXISTING", "real_env")
+
+    assert load_dotenv_file(tmp_path / "missing.env") is False
+    assert load_dotenv_file(env_file) is True
+    assert __import__("os").environ["REPOLYTIX_TEST_A"] == "alpha"
+    assert __import__("os").environ["REPOLYTIX_TEST_B"] == "quoted value"
+    assert __import__("os").environ["REPOLYTIX_TEST_C"] == "single"
+    assert __import__("os").environ["REPOLYTIX_TEST_EXISTING"] == "real_env"
+
+    assert load_dotenv_file(env_file, override=True) is True
+    assert __import__("os").environ["REPOLYTIX_TEST_EXISTING"] == "from_file"
 

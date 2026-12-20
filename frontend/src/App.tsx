@@ -32,18 +32,44 @@ export function App() {
     refreshRepos();
   }, []);
 
+  async function pollJobUntilDone(jobId: string, repoId: string) {
+    for (let attempt = 0; attempt < 120; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      try {
+        const job = await api.getJob(jobId, apiKey);
+        if (job.status === "succeeded") {
+          setStatusMsg("Indexing complete! Ready for search, graph, and AI chat.");
+          await refreshRepos();
+          setSelectedId(repoId);
+          return;
+        }
+        if (job.status === "failed") {
+          setStatusMsg(`Indexing failed: ${job.error || "Unknown error"}`);
+          return;
+        }
+        setStatusMsg(`Indexing ${job.status}... (job ${jobId.slice(0, 8)})`);
+      } catch (err) {
+        setStatusMsg(err instanceof Error ? err.message : "Failed to poll indexing job");
+        return;
+      }
+    }
+  }
+
   async function handleSubmitRepo(e: React.FormEvent) {
     e.preventDefault();
     if (!repoUrl.trim()) return;
     try {
-      setStatusMsg("Submitting repository...");
+      setStatusMsg("Cloning and submitting repository...");
       const res = await api.submitRepository(repoUrl.trim(), apiKey);
       setRepoUrl("");
       setSelectedId(res.repository.repository_id);
-      setStatusMsg(
-        res.job ? `Indexing started (job ${res.job.job_id.slice(0, 8)}...)` : "Repository added."
-      );
       await refreshRepos();
+      if (res.job) {
+        setStatusMsg(`Indexing started (job ${res.job.job_id.slice(0, 8)})...`);
+        void pollJobUntilDone(res.job.job_id, res.repository.repository_id);
+      } else {
+        setStatusMsg("Repository added.");
+      }
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : "Submission failed");
     }
@@ -83,13 +109,18 @@ export function App() {
     <div className="layout">
       <aside className="sidebar">
         <h1>Repolytix</h1>
-        <input
-          className="input"
-          placeholder="Optional API Key"
-          type="password"
-          value={apiKey}
-          onChange={(e) => setApiKey(e.target.value)}
-        />
+        <div className="row">
+          <input
+            className="input grow"
+            placeholder="Optional API Key"
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+          />
+          <button className="btn" type="button" onClick={refreshRepos} title="Refresh repositories">
+            ↻
+          </button>
+        </div>
         <form onSubmit={handleSubmitRepo} className="stack">
           <input
             className="input"
