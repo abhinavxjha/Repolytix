@@ -23,13 +23,11 @@ def test_app_settings_from_env_and_json_logger():
     settings = AppSettings.from_env(
         {
             "REPOLYTIX_ENV": "production",
-            "REPOLYTIX_REQUIRE_AUTH": "true",
             "REPOLYTIX_RATE_LIMIT_REQUESTS": "120",
             "REPOLYTIX_LOG_LEVEL": "debug",
         }
     )
     assert settings.environment == "production"
-    assert settings.require_auth is True
     assert settings.rate_limit_requests == 120
     assert settings.log_level == "DEBUG"
 

@@ -15,6 +15,32 @@ export interface HealthPayload {
   status: string;
   repositories: number;
   rag_enabled: boolean;
+  default_llm_provider?: string | null;
+  default_llm_model?: string | null;
+}
+
+export interface LLMProviderInfo {
+  id: string;
+  label: string;
+  default_model: string;
+  key_prefix_hint: string;
+  supports_custom_base_url: boolean;
+  free_tier: boolean;
+  rag_context_tokens: number;
+}
+
+export interface LLMProvidersPayload {
+  default_configured: boolean;
+  default_provider: string | null;
+  default_model: string | null;
+  providers: LLMProviderInfo[];
+}
+
+export interface UserLLMSettings {
+  apiKey: string;
+  provider: string; // "auto" or provider id
+  model: string;
+  baseUrl: string;
 }
 
 export interface JobRecord {
@@ -67,6 +93,7 @@ export interface RAGResponse {
   refused: boolean;
   model_name: string;
   provider_name: string;
+  key_source?: "user" | "default";
   elapsed_ms: number;
   grounding: {
     citations: Citation[];
@@ -127,14 +154,37 @@ export interface GraphPayload {
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 
+export function detectProviderFromKey(apiKey: string): string | null {
+  const cleaned = apiKey.trim();
+  if (!cleaned) return null;
+  if (cleaned.startsWith("AIza")) return "gemini";
+  if (cleaned.startsWith("gsk_")) return "groq";
+  if (cleaned.startsWith("sk-or-")) return "openrouter";
+  if (cleaned.startsWith("sk-ant-")) return "anthropic";
+  if (cleaned.startsWith("xai-")) return "xai";
+  if (cleaned.startsWith("sk-proj-") || cleaned.startsWith("sk-svcacct-") || cleaned.startsWith("sk-")) {
+    return "openai";
+  }
+  return null;
+}
+
 function apiUrl(path: string): string {
   return `${API_BASE}${path}`;
 }
 
-function buildHeaders(apiKey?: string): HeadersInit {
+function buildHeaders(llm?: UserLLMSettings | null): HeadersInit {
   const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (apiKey?.trim()) {
-    headers["X-API-Key"] = apiKey.trim();
+  if (llm?.apiKey?.trim()) {
+    headers["X-LLM-API-Key"] = llm.apiKey.trim();
+    if (llm.provider && llm.provider !== "auto") {
+      headers["X-LLM-Provider"] = llm.provider.trim();
+    }
+    if (llm.model?.trim()) {
+      headers["X-LLM-Model"] = llm.model.trim();
+    }
+    if (llm.baseUrl?.trim()) {
+      headers["X-LLM-Base-URL"] = llm.baseUrl.trim();
+    }
   }
   return headers;
 }
@@ -151,59 +201,60 @@ async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
 export const api = {
   health: () => requestJson<HealthPayload>("/health", {}),
 
-  listRepositories: (apiKey?: string) =>
+  getLLMProviders: () => requestJson<LLMProvidersPayload>("/api/v1/llm/providers", {}),
+
+  listRepositories: () =>
     requestJson<{ repositories: RepositoryRecord[] }>("/api/v1/repositories", {
-      headers: buildHeaders(apiKey),
+      headers: buildHeaders(),
     }),
 
-  submitRepository: (url: string, apiKey?: string) =>
+  submitRepository: (url: string) =>
     requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>(
       "/api/v1/repositories",
       {
         method: "POST",
-        headers: buildHeaders(apiKey),
+        headers: buildHeaders(),
         body: JSON.stringify({ url, auto_index: true }),
       }
     ),
 
-  submitLocalRepository: (localPath: string, name?: string, apiKey?: string) =>
+  submitLocalRepository: (localPath: string, name?: string) =>
     requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>(
       "/api/v1/repositories",
       {
         method: "POST",
-        headers: buildHeaders(apiKey),
+        headers: buildHeaders(),
         body: JSON.stringify({ local_path: localPath, name, auto_index: true }),
       }
     ),
 
-  deleteRepository: (repoId: string, apiKey?: string) =>
+  deleteRepository: (repoId: string) =>
     requestJson<{ deleted: boolean }>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}`,
-      { method: "DELETE", headers: buildHeaders(apiKey) }
+      { method: "DELETE", headers: buildHeaders() }
     ),
 
-  getJob: (jobId: string, apiKey?: string) =>
+  getJob: (jobId: string) =>
     requestJson<JobRecord>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
-      headers: buildHeaders(apiKey),
+      headers: buildHeaders(),
     }),
 
-  getGraph: (repoId: string, apiKey?: string) =>
+  getGraph: (repoId: string) =>
     requestJson<GraphPayload>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}/graph`,
-      { headers: buildHeaders(apiKey) }
+      { headers: buildHeaders() }
     ),
 
   search: (
     repoId: string,
     query: string,
-    options: { mode: string; filePathPrefix?: string; kinds?: string[] },
-    apiKey?: string
+    options: { mode: string; filePathPrefix?: string; kinds?: string[] }
   ) =>
     requestJson<SearchPayload>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}/search`,
       {
         method: "POST",
-        headers: buildHeaders(apiKey),
+        headers: buildHeaders(),
         body: JSON.stringify({
           query,
           mode: options.mode,
@@ -214,12 +265,17 @@ export const api = {
       }
     ),
 
-  queryRag: (repoId: string, question: string, sessionId: string, apiKey?: string) =>
+  queryRag: (
+    repoId: string,
+    question: string,
+    sessionId: string,
+    llmSettings?: UserLLMSettings | null
+  ) =>
     requestJson<RAGResponse>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}/query`,
       {
         method: "POST",
-        headers: buildHeaders(apiKey),
+        headers: buildHeaders(llmSettings),
         body: JSON.stringify({ question, session_id: sessionId }),
       }
     ),

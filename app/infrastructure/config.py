@@ -61,7 +61,6 @@ class AppSettings:
     llm_provider: str = "gemini"
     llm_model: str = "gemini-2.5-flash"
     llm_base_url: str | None = None
-    require_auth: bool = False
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"
     rate_limit_requests: int = 60
     rate_limit_window_seconds: float = 60.0
@@ -81,7 +80,6 @@ class AppSettings:
             llm_provider=src.get("REPOLYTIX_LLM_PROVIDER", defaults.llm_provider),
             llm_model=src.get("REPOLYTIX_LLM_MODEL", defaults.llm_model),
             llm_base_url=raw_base_url or defaults.llm_base_url,
-            require_auth=src.get("REPOLYTIX_REQUIRE_AUTH", "false").lower() in {"1", "true", "yes"},
             cors_origins=src.get("REPOLYTIX_CORS_ORIGINS", defaults.cors_origins),
             rate_limit_requests=int(src.get("REPOLYTIX_RATE_LIMIT_REQUESTS", str(defaults.rate_limit_requests))),
             rate_limit_window_seconds=float(

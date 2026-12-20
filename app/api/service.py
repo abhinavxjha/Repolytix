@@ -9,7 +9,6 @@ from typing import Any
 from app.analysis import DependencyAnalysisResult, DependencyAnalyzer
 from app.api.jobs import BackgroundJobManager
 from app.api.models import (
-    AuthContext,
     BackendConfig,
     BadRequestError,
     ConflictError,
@@ -17,11 +16,18 @@ from app.api.models import (
     NotFoundError,
     RepositoryRecord,
 )
-from app.api.security import APIKeyAuthenticator, SlidingWindowRateLimiter
+from app.api.security import SlidingWindowRateLimiter
 from app.chunking import SemanticCodeChunker
 from app.indexing import RepositoryIndexer, derive_repository_id
 from app.ingestion.repository import RepositoryError, RepositoryManager
-from app.rag import RAGConfig, RAGPipeline
+from app.rag import (
+    ConversationHistory,
+    RAGConfig,
+    RAGPipeline,
+    create_llm_provider,
+    get_provider_rag_profile,
+    list_supported_providers,
+)
 from app.retrieval import (
     FusionMethod,
     RetrievalConfig,
@@ -39,7 +45,7 @@ class RepolytixBackendService:
     """
     Framework-independent backend orchestrating repository submission,
     background indexing, dependency graph retrieval, hybrid code search,
-    grounded RAG Q&A, authentication, rate limiting, and tenant isolation.
+    grounded RAG Q&A with default or user-provided LLM keys, and rate limiting.
     """
 
     def __init__(
@@ -51,7 +57,6 @@ class RepolytixBackendService:
         indexer: RepositoryIndexer,
         retrieval_engine: RetrievalEngine,
         rag_pipeline: RAGPipeline | None = None,
-        authenticator: APIKeyAuthenticator | None = None,
         rate_limiter: SlidingWindowRateLimiter | None = None,
         job_manager: BackgroundJobManager | None = None,
         config: BackendConfig | None = None,
@@ -63,9 +68,8 @@ class RepolytixBackendService:
         self._indexer = indexer
         self._retrieval_engine = retrieval_engine
         self._rag_pipeline = rag_pipeline
-        self._authenticator = authenticator or APIKeyAuthenticator(
-            require_auth=self._config.require_auth,
-            default_tenant_id=self._config.default_tenant_id,
+        self._rag_history = (
+            rag_pipeline.history if rag_pipeline is not None else ConversationHistory()
         )
         self._rate_limiter = rate_limiter or SlidingWindowRateLimiter(
             max_requests=self._config.rate_limit_requests,
@@ -80,27 +84,59 @@ class RepolytixBackendService:
         self._repositories: dict[str, RepositoryRecord] = {}
         self._dependency_results: dict[str, DependencyAnalysisResult] = {}
 
+    @property
+    def _tenant_id(self) -> str:
+        return self._config.default_tenant_id
+
     def shutdown(self, wait: bool = True) -> None:
         self._job_manager.shutdown(wait=wait)
 
     # --------------------------------------------------------
-    # Security Helpers
+    # Rate Limiting & System Metadata
     # --------------------------------------------------------
 
-    def authorize(self, api_key: str | None, client_id: str | None = None) -> AuthContext:
-        """Authenticate the caller and enforce sliding-window rate limits."""
-        auth = self._authenticator.authenticate(api_key)
-        limiter_key = f"{auth.tenant_id}:{auth.api_key_id}:{client_id or 'global'}"
-        self._rate_limiter.check(limiter_key)
-        return auth
+    def enforce_rate_limit(self, client_id: str | None = None) -> None:
+        """Enforce sliding-window rate limiting per client host."""
+        self._rate_limiter.check(f"client:{client_id or 'global'}")
 
     def health(self) -> dict[str, Any]:
         with self._lock:
             repo_count = len(self._repositories)
+        default_provider = (
+            self._rag_pipeline.llm_provider.provider_name
+            if self._rag_pipeline is not None
+            else None
+        )
+        default_model = (
+            self._rag_pipeline.llm_provider.model_name
+            if self._rag_pipeline is not None
+            else None
+        )
         return {
             "status": "ok",
             "repositories": repo_count,
             "rag_enabled": self._rag_pipeline is not None,
+            "default_llm_provider": default_provider,
+            "default_llm_model": default_model,
+        }
+
+    def get_llm_providers(self) -> dict[str, Any]:
+        """Return supported BYOK LLM providers and active server default metadata."""
+        default_provider = (
+            self._rag_pipeline.llm_provider.provider_name
+            if self._rag_pipeline is not None
+            else None
+        )
+        default_model = (
+            self._rag_pipeline.llm_provider.model_name
+            if self._rag_pipeline is not None
+            else None
+        )
+        return {
+            "default_configured": self._rag_pipeline is not None,
+            "default_provider": default_provider,
+            "default_model": default_model,
+            "providers": list_supported_providers(),
         }
 
     # --------------------------------------------------------
@@ -109,7 +145,6 @@ class RepolytixBackendService:
 
     def register_github_repository(
         self,
-        auth: AuthContext,
         url: str,
         *,
         auto_index: bool = True,
@@ -122,17 +157,15 @@ class RepolytixBackendService:
             raise BadRequestError(str(exc)) from exc
 
         record = self._create_repository_record(
-            auth=auth,
             name=cloned_path.name,
             source_url=normalized,
             local_path=cloned_path,
         )
-        job = self.start_indexing(auth, record.repository_id) if auto_index else None
+        job = self.start_indexing(record.repository_id) if auto_index else None
         return record, job
 
     def register_local_repository(
         self,
-        auth: AuthContext,
         repository_path: str | Path,
         *,
         name: str | None = None,
@@ -148,23 +181,21 @@ class RepolytixBackendService:
             raise BadRequestError("Repository path must be a directory.")
 
         record = self._create_repository_record(
-            auth=auth,
             name=name or resolved.name,
             source_url=None,
             local_path=resolved,
         )
-        job = self.start_indexing(auth, record.repository_id) if auto_index else None
+        job = self.start_indexing(record.repository_id) if auto_index else None
         return record, job
 
     def _create_repository_record(
         self,
         *,
-        auth: AuthContext,
         name: str,
         source_url: str | None,
         local_path: Path,
     ) -> RepositoryRecord:
-        repo_id = derive_repository_id(f"{auth.tenant_id}:{local_path}")
+        repo_id = derive_repository_id(f"{self._tenant_id}:{local_path}")
         with self._lock:
             if repo_id in self._repositories:
                 raise ConflictError(
@@ -172,7 +203,7 @@ class RepolytixBackendService:
                 )
             record = RepositoryRecord(
                 repository_id=repo_id,
-                tenant_id=auth.tenant_id,
+                tenant_id=self._tenant_id,
                 name=name,
                 source_url=source_url,
                 local_path=str(local_path),
@@ -181,30 +212,25 @@ class RepolytixBackendService:
             self._repositories[repo_id] = record
             return record
 
-    def list_repositories(self, auth: AuthContext) -> tuple[RepositoryRecord, ...]:
+    def list_repositories(self) -> tuple[RepositoryRecord, ...]:
         with self._lock:
-            repos = [
-                rec
-                for rec in self._repositories.values()
-                if rec.tenant_id == auth.tenant_id
-            ]
+            repos = list(self._repositories.values())
         repos.sort(key=lambda r: (r.name.casefold(), r.repository_id))
         return tuple(repos)
 
-    def get_repository(self, auth: AuthContext, repository_id: str) -> RepositoryRecord:
+    def get_repository(self, repository_id: str) -> RepositoryRecord:
         with self._lock:
             record = self._repositories.get(repository_id)
-        if record is None or record.tenant_id != auth.tenant_id:
+        if record is None:
             raise NotFoundError(f"Repository '{repository_id}' not found.")
         return record
 
-    def delete_repository(self, auth: AuthContext, repository_id: str) -> None:
-        record = self.get_repository(auth, repository_id)
+    def delete_repository(self, repository_id: str) -> None:
+        record = self.get_repository(repository_id)
         with self._index_lock:
             self._indexer.delete_repository(record.repository_id)
             self._retrieval_engine.delete_repository(record.repository_id)
-            if self._rag_pipeline is not None:
-                self._rag_pipeline.history.clear_repository(record.repository_id)
+            self._rag_history.clear_repository(record.repository_id)
 
         with self._lock:
             self._repositories.pop(record.repository_id, None)
@@ -216,18 +242,16 @@ class RepolytixBackendService:
 
     def start_indexing(
         self,
-        auth: AuthContext,
         repository_id: str,
         *,
         full_rebuild: bool = False,
     ) -> JobRecord:
-        record = self.get_repository(auth, repository_id)
+        record = self.get_repository(repository_id)
         return self._job_manager.submit(
-            tenant_id=auth.tenant_id,
+            tenant_id=self._tenant_id,
             repository_id=record.repository_id,
             job_type="index_repository",
             task=lambda: self.index_repository_sync(
-                auth,
                 record.repository_id,
                 full_rebuild=full_rebuild,
             ),
@@ -235,12 +259,11 @@ class RepolytixBackendService:
 
     def index_repository_sync(
         self,
-        auth: AuthContext,
         repository_id: str,
         *,
         full_rebuild: bool = False,
     ) -> dict[str, Any]:
-        record = self.get_repository(auth, repository_id)
+        record = self.get_repository(repository_id)
         repo_path = Path(record.local_path)
 
         dep_result = self._dependency_analyzer.analyze(repo_path)
@@ -286,21 +309,20 @@ class RepolytixBackendService:
             ),
         }
 
-    def get_job(self, auth: AuthContext, job_id: str) -> JobRecord:
-        return self._job_manager.get(job_id, tenant_id=auth.tenant_id)
+    def get_job(self, job_id: str) -> JobRecord:
+        return self._job_manager.get(job_id, tenant_id=self._tenant_id)
 
     def wait_for_job(self, job_id: str, timeout: float = 30.0) -> None:
         self._job_manager.wait(job_id, timeout=timeout)
 
     def list_jobs(
         self,
-        auth: AuthContext,
         repository_id: str | None = None,
     ) -> tuple[JobRecord, ...]:
         if repository_id is not None:
-            self.get_repository(auth, repository_id)
+            self.get_repository(repository_id)
         return self._job_manager.list_jobs(
-            tenant_id=auth.tenant_id,
+            tenant_id=self._tenant_id,
             repository_id=repository_id,
         )
 
@@ -310,10 +332,9 @@ class RepolytixBackendService:
 
     def get_dependency_graph(
         self,
-        auth: AuthContext,
         repository_id: str,
     ) -> dict[str, Any]:
-        record = self.get_repository(auth, repository_id)
+        record = self.get_repository(repository_id)
         with self._lock:
             dep_result = self._dependency_results.get(record.repository_id)
         if dep_result is None:
@@ -338,7 +359,6 @@ class RepolytixBackendService:
 
     def search(
         self,
-        auth: AuthContext,
         repository_id: str,
         query: str,
         *,
@@ -349,7 +369,7 @@ class RepolytixBackendService:
         kinds: tuple[str, ...] = (),
         enable_dependency_expansion: bool = True,
     ) -> dict[str, Any]:
-        record = self.get_repository(auth, repository_id)
+        record = self.get_repository(repository_id)
         if not record.indexed:
             raise BadRequestError(
                 f"Repository '{repository_id}' must be indexed before searching."
@@ -382,27 +402,66 @@ class RepolytixBackendService:
 
     def query_rag(
         self,
-        auth: AuthContext,
         repository_id: str,
         question: str,
         *,
         session_id: str | None = None,
         config: RAGConfig | None = None,
+        llm_api_key: str | None = None,
+        llm_provider: str | None = None,
+        llm_model: str | None = None,
+        llm_base_url: str | None = None,
     ) -> dict[str, Any]:
-        record = self.get_repository(auth, repository_id)
+        record = self.get_repository(repository_id)
         if not record.indexed:
             raise BadRequestError(
                 f"Repository '{repository_id}' must be indexed before querying."
             )
-        if self._rag_pipeline is None:
-            raise BadRequestError("RAG pipeline is not configured on this server.")
 
-        scoped_session = f"{auth.tenant_id}:{session_id}" if session_id else None
+        clean_user_key = (
+            llm_api_key.strip()
+            if isinstance(llm_api_key, str) and llm_api_key.strip()
+            else None
+        )
+
+        if clean_user_key is not None:
+            try:
+                dynamic_provider = create_llm_provider(
+                    llm_provider or "auto",
+                    model_name=llm_model,
+                    api_key=clean_user_key,
+                    base_url=llm_base_url,
+                    allow_private_base_url=False,
+                )
+            except ValueError as exc:
+                raise BadRequestError(str(exc)) from exc
+
+            profile = get_provider_rag_profile(dynamic_provider.provider_name)
+            effective_cfg = config or RAGConfig(**profile)
+            pipeline = RAGPipeline(
+                retrieval_engine=self._retrieval_engine,
+                llm_provider=dynamic_provider,
+                conversation_history=self._rag_history,
+                default_config=effective_cfg,
+            )
+            key_source = "user"
+        elif self._rag_pipeline is not None:
+            pipeline = self._rag_pipeline
+            effective_cfg = config
+            key_source = "default"
+        else:
+            raise BadRequestError(
+                "No LLM API key is configured on this server. "
+                "Add your own LLM API key in LLM Settings to enable RAG Chat."
+            )
+
         with self._index_lock:
-            response = self._rag_pipeline.ask(
+            response = pipeline.ask(
                 record.repository_id,
                 question,
-                session_id=scoped_session,
-                config=config,
+                session_id=session_id,
+                config=effective_cfg,
             )
-        return response.to_dict()
+        payload = response.to_dict()
+        payload["key_source"] = key_source
+        return payload

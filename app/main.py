@@ -6,7 +6,6 @@ from typing import Any
 
 from app.analysis import DependencyAnalyzer
 from app.api import (
-    APIKeyAuthenticator,
     BackendConfig,
     RepolytixBackendService,
     create_fastapi_app,
@@ -24,8 +23,10 @@ from app.infrastructure import AppSettings, configure_logging, load_dotenv_file
 from app.ingestion import RepositoryManager
 from app.rag import (
     LLMProvider,
+    RAGConfig,
     RAGPipeline,
     create_llm_provider,
+    get_provider_rag_profile,
 )
 from app.retrieval import RetrievalEngine
 
@@ -42,28 +43,6 @@ def _detect_device() -> str:
     except Exception:
         pass
     return "cpu"
-
-
-def _parse_api_keys(raw: str | None) -> dict[str, str]:
-    """
-    Parse `REPOLYTIX_API_KEYS` as comma-separated `key:tenant` entries.
-
-    A bare key without `:tenant` maps to the `default` tenant.
-    """
-    mapping: dict[str, str] = {}
-    if not raw or not raw.strip():
-        return mapping
-    for item in raw.split(","):
-        entry = item.strip()
-        if not entry:
-            continue
-        if ":" in entry:
-            key, tenant = entry.split(":", 1)
-            if key.strip() and tenant.strip():
-                mapping[key.strip()] = tenant.strip()
-        else:
-            mapping[entry] = "default"
-    return mapping
 
 
 def _build_llm_provider(settings: AppSettings, logger: Any) -> LLMProvider | None:
@@ -127,15 +106,10 @@ def build_service(
         RAGPipeline(
             retrieval_engine=retrieval_engine,
             llm_provider=llm_provider,
+            default_config=RAGConfig(**get_provider_rag_profile(llm_provider.provider_name)),
         )
         if llm_provider is not None
         else None
-    )
-
-    api_keys = _parse_api_keys(os.environ.get("REPOLYTIX_API_KEYS"))
-    authenticator = APIKeyAuthenticator(
-        api_keys_to_tenants=api_keys,
-        require_auth=cfg.require_auth,
     )
 
     service = RepolytixBackendService(
@@ -145,9 +119,7 @@ def build_service(
         indexer=indexer,
         retrieval_engine=retrieval_engine,
         rag_pipeline=rag_pipeline,
-        authenticator=authenticator,
         config=BackendConfig(
-            require_auth=cfg.require_auth,
             rate_limit_requests=cfg.rate_limit_requests,
             rate_limit_window_seconds=cfg.rate_limit_window_seconds,
         ),

@@ -1,12 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
+  detectProviderFromKey,
   GraphPayload,
   HealthPayload,
+  LLMProviderInfo,
+  LLMProvidersPayload,
   RAGResponse,
   RepositoryRecord,
   RetrievalHit,
   SearchPayload,
+  UserLLMSettings,
 } from "./api";
 import { CosmicBackground } from "./CosmicBackground";
 import { DependencyGraphView } from "./DependencyGraphView";
@@ -20,6 +24,56 @@ interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   response?: RAGResponse;
+}
+
+const LLM_STORAGE_KEY = "repolytix_user_llm";
+
+const EMPTY_LLM_SETTINGS: UserLLMSettings = {
+  apiKey: "",
+  provider: "auto",
+  model: "",
+  baseUrl: "",
+};
+
+const FALLBACK_PROVIDERS: LLMProviderInfo[] = [
+  { id: "gemini", label: "Google Gemini", default_model: "gemini-2.5-flash", key_prefix_hint: "AIza...", supports_custom_base_url: false, free_tier: true, rag_context_tokens: 8000 },
+  { id: "groq", label: "Groq", default_model: "openai/gpt-oss-120b", key_prefix_hint: "gsk_...", supports_custom_base_url: false, free_tier: true, rag_context_tokens: 2200 },
+  { id: "openrouter", label: "OpenRouter", default_model: "openrouter/free", key_prefix_hint: "sk-or-...", supports_custom_base_url: false, free_tier: true, rag_context_tokens: 3000 },
+  { id: "openai", label: "OpenAI", default_model: "gpt-4o-mini", key_prefix_hint: "sk-proj-... / sk-...", supports_custom_base_url: true, free_tier: false, rag_context_tokens: 4500 },
+  { id: "anthropic", label: "Anthropic (Claude)", default_model: "claude-3-5-haiku-latest", key_prefix_hint: "sk-ant-...", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 6000 },
+  { id: "deepseek", label: "DeepSeek", default_model: "deepseek-chat", key_prefix_hint: "sk-...", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 4500 },
+  { id: "mistral", label: "Mistral AI", default_model: "mistral-small-latest", key_prefix_hint: "", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 4000 },
+  { id: "together", label: "Together AI", default_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", key_prefix_hint: "", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 3500 },
+  { id: "xai", label: "xAI (Grok)", default_model: "grok-2-latest", key_prefix_hint: "xai-...", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 4500 },
+  { id: "openai-compatible", label: "Custom OpenAI-Compatible", default_model: "gpt-4o-mini", key_prefix_hint: "", supports_custom_base_url: true, free_tier: false, rag_context_tokens: 3500 },
+];
+
+function loadSavedLLMSettings(): UserLLMSettings {
+  try {
+    const raw = sessionStorage.getItem(LLM_STORAGE_KEY);
+    if (!raw) return { ...EMPTY_LLM_SETTINGS };
+    const parsed = JSON.parse(raw) as Partial<UserLLMSettings>;
+    return {
+      apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey : "",
+      provider: typeof parsed.provider === "string" && parsed.provider ? parsed.provider : "auto",
+      model: typeof parsed.model === "string" ? parsed.model : "",
+      baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl : "",
+    };
+  } catch {
+    return { ...EMPTY_LLM_SETTINGS };
+  }
+}
+
+function saveLLMSettings(settings: UserLLMSettings): void {
+  try {
+    if (!settings.apiKey.trim()) {
+      sessionStorage.removeItem(LLM_STORAGE_KEY);
+      return;
+    }
+    sessionStorage.setItem(LLM_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage errors (private browsing, etc.).
+  }
 }
 
 const STARTER_PROMPTS = [
@@ -60,8 +114,11 @@ function BrandGlyph({ size = 58 }: { size?: number }) {
 
 export function App() {
   const [screen, setScreen] = useState<Screen>("hero");
-  const [apiKey, setApiKey] = useState("");
-  const [showKeyPopover, setShowKeyPopover] = useState(false);
+  const [llmSettings, setLlmSettings] = useState<UserLLMSettings>(() => loadSavedLLMSettings());
+  const [llmDraft, setLlmDraft] = useState<UserLLMSettings>(() => loadSavedLLMSettings());
+  const [showLlmModal, setShowLlmModal] = useState(false);
+  const [showRawKey, setShowRawKey] = useState(false);
+  const [llmCatalog, setLlmCatalog] = useState<LLMProvidersPayload | null>(null);
 
   const [health, setHealth] = useState<HealthPayload | null>(null);
   const [repos, setRepos] = useState<RepositoryRecord[]>([]);
@@ -114,13 +171,84 @@ export function App() {
   const activeGraph = selectedId ? graphByRepo[selectedId] || null : null;
   const activeMessages = selectedId ? chatByRepo[selectedId] || [] : [];
 
+  const providers = llmCatalog?.providers?.length ? llmCatalog.providers : FALLBACK_PROVIDERS;
+  const detectedDraftProvider = detectProviderFromKey(llmDraft.apiKey);
+  const effectiveDraftProviderId =
+    llmDraft.provider !== "auto" ? llmDraft.provider : detectedDraftProvider;
+  const effectiveDraftProvider = providers.find((p) => p.id === effectiveDraftProviderId) || null;
+  const hasUserKey = Boolean(llmSettings.apiKey.trim());
+  const activeUserProviderId = hasUserKey
+    ? llmSettings.provider !== "auto"
+      ? llmSettings.provider
+      : detectProviderFromKey(llmSettings.apiKey)
+    : null;
+  const activeUserProvider = providers.find((p) => p.id === activeUserProviderId) || null;
+  const defaultConfigured = Boolean(llmCatalog?.default_configured ?? health?.rag_enabled);
+  const defaultProviderLabel =
+    llmCatalog?.default_provider || health?.default_llm_provider || null;
+  const defaultModelLabel = llmCatalog?.default_model || health?.default_llm_model || null;
+
+  const activeLlmLabel = hasUserKey
+    ? `Your Key: ${activeUserProvider?.id || (llmSettings.baseUrl ? "custom" : "auto")}${
+        llmSettings.model.trim() ? ` · ${llmSettings.model.trim()}` : activeUserProvider ? ` · ${activeUserProvider.default_model}` : ""
+      }`
+    : defaultConfigured
+    ? `Default: ${defaultProviderLabel || "server"}${defaultModelLabel ? ` · ${defaultModelLabel}` : ""}`
+    : "No LLM Key";
+
+  const llmReady = hasUserKey || defaultConfigured;
+
+  function openLlmModal() {
+    setLlmDraft({ ...llmSettings });
+    setShowRawKey(false);
+    setShowLlmModal(true);
+  }
+
+  function applyLlmSettings(e: React.FormEvent) {
+    e.preventDefault();
+    const cleaned: UserLLMSettings = {
+      apiKey: llmDraft.apiKey.trim(),
+      provider: llmDraft.provider || "auto",
+      model: llmDraft.model.trim(),
+      baseUrl: llmDraft.baseUrl.trim(),
+    };
+    if (cleaned.apiKey && cleaned.provider === "auto" && !detectProviderFromKey(cleaned.apiKey) && !cleaned.baseUrl) {
+      notify("error", "Could not detect provider from that key. Pick a provider manually.");
+      return;
+    }
+    setLlmSettings(cleaned);
+    saveLLMSettings(cleaned);
+    setShowLlmModal(false);
+    notify(
+      "ok",
+      cleaned.apiKey
+        ? "Using your own LLM API key for RAG Chat (kept only in this browser tab)."
+        : defaultConfigured
+        ? "Switched back to the server's default LLM."
+        : "Cleared custom LLM API key."
+    );
+  }
+
+  function resetLlmToDefault() {
+    setLlmDraft({ ...EMPTY_LLM_SETTINGS });
+    setLlmSettings({ ...EMPTY_LLM_SETTINGS });
+    saveLLMSettings(EMPTY_LLM_SETTINGS);
+    setShowLlmModal(false);
+    notify("info", defaultConfigured ? "Using server default LLM." : "Cleared custom LLM API key.");
+  }
+
   function notify(kind: "info" | "ok" | "error", text: string) {
     setToast({ kind, text });
   }
 
   async function refreshHealth() {
     try {
-      setHealth(await api.health());
+      const [h, catalog] = await Promise.all([
+        api.health(),
+        api.getLLMProviders().catch(() => null),
+      ]);
+      setHealth(h);
+      if (catalog) setLlmCatalog(catalog);
     } catch {
       setHealth(null);
     }
@@ -128,7 +256,7 @@ export function App() {
 
   async function refreshRepos() {
     try {
-      const res = await api.listRepositories(apiKey);
+      const res = await api.listRepositories();
       setRepos(res.repositories);
       if (!selectedId && res.repositories.length > 0) {
         setSelectedId(res.repositories[0].repository_id);
@@ -147,7 +275,7 @@ export function App() {
     if (!force && graphByRepo[repoId]) return;
     setLoadingGraph(true);
     try {
-      const payload = await api.getGraph(repoId, apiKey);
+      const payload = await api.getGraph(repoId);
       setGraphByRepo((prev) => ({ ...prev, [repoId]: payload }));
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Failed to load dependency graph");
@@ -176,7 +304,7 @@ export function App() {
     for (let attempt = 0; attempt < 160; attempt++) {
       await new Promise((resolve) => setTimeout(resolve, 1200));
       try {
-        const job = await api.getJob(jobId, apiKey);
+        const job = await api.getJob(jobId);
         if (job.status === "succeeded") {
           setIndexingRepoIds((prev) => {
             const copy = { ...prev };
@@ -220,8 +348,8 @@ export function App() {
       );
       const res =
         addMode === "github"
-          ? await api.submitRepository(repoInput.trim(), apiKey)
-          : await api.submitLocalRepository(repoInput.trim(), repoName.trim() || undefined, apiKey);
+          ? await api.submitRepository(repoInput.trim())
+          : await api.submitLocalRepository(repoInput.trim(), repoName.trim() || undefined);
 
       setRepoInput("");
       setRepoName("");
@@ -248,7 +376,7 @@ export function App() {
     e.stopPropagation();
     if (!window.confirm(`Remove "${repo.name}" from Repolytix?`)) return;
     try {
-      await api.deleteRepository(repo.repository_id, apiKey);
+      await api.deleteRepository(repo.repository_id);
       setGraphByRepo((prev) => {
         const copy = { ...prev };
         delete copy[repo.repository_id];
@@ -283,7 +411,7 @@ export function App() {
     setAsking(true);
 
     try {
-      const resp = await api.queryRag(selectedId, clean, `web-${selectedId}`, apiKey);
+      const resp = await api.queryRag(selectedId, clean, `web-${selectedId}`, llmSettings);
       const botMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: "assistant",
@@ -321,8 +449,7 @@ export function App() {
           mode: searchMode,
           filePathPrefix: pathPrefix.trim(),
           kinds: kindFilter ? [kindFilter] : [],
-        },
-        apiKey
+        }
       );
       setSearchResult(res);
     } catch (err) {
@@ -352,6 +479,135 @@ export function App() {
     ? stats.internal_edges + stats.stdlib_edges + stats.external_edges
     : 0;
 
+  const llmModal = showLlmModal ? (
+    <div className="modal-backdrop" onClick={() => setShowLlmModal(false)}>
+      <form
+        className="llm-modal"
+        onClick={(e) => e.stopPropagation()}
+        onSubmit={applyLlmSettings}
+      >
+        <div className="llm-modal-head">
+          <div>
+            <h3>LLM Provider Settings</h3>
+            <p className="muted small">
+              Use the site&apos;s default model or paste your own API key from any supported provider.
+            </p>
+          </div>
+          <button
+            type="button"
+            className="btn ghost icon-btn"
+            onClick={() => setShowLlmModal(false)}
+            aria-label="Close"
+          >
+            ×
+          </button>
+        </div>
+
+        <div className={`llm-status-banner ${llmReady ? "ok" : "warn"}`}>
+          <span className="status-dot online" style={{ opacity: llmReady ? 1 : 0.4 }} />
+          <div>
+            <strong>{activeLlmLabel}</strong>
+            <div className="muted small">
+              {hasUserKey
+                ? "Your key overrides the default for your RAG Chat requests only."
+                : defaultConfigured
+                ? "Leave API Key empty to keep using the website's default LLM."
+                : "No default key is configured on the server. Paste your own free key (Gemini, Groq, or OpenRouter) to chat."}
+            </div>
+          </div>
+        </div>
+
+        <label className="field-group">
+          <span className="field-label">Your LLM API Key (optional)</span>
+          <div className="row">
+            <input
+              className="input grow mono"
+              type={showRawKey ? "text" : "password"}
+              placeholder="Paste AIza..., gsk_..., sk-or-..., sk-ant-..., sk-..."
+              value={llmDraft.apiKey}
+              onChange={(e) => setLlmDraft((d) => ({ ...d, apiKey: e.target.value }))}
+              autoComplete="off"
+              spellCheck={false}
+            />
+            <button
+              type="button"
+              className="btn ghost small-btn"
+              onClick={() => setShowRawKey((v) => !v)}
+            >
+              {showRawKey ? "Hide" : "Show"}
+            </button>
+          </div>
+          {llmDraft.apiKey.trim() && llmDraft.provider === "auto" && (
+            <span className={`detect-note ${detectedDraftProvider ? "ok" : "warn"}`}>
+              {detectedDraftProvider
+                ? `Auto-detected: ${effectiveDraftProvider?.label || detectedDraftProvider} (RAG budget: ${effectiveDraftProvider?.rag_context_tokens ?? "auto"} tokens)`
+                : "Prefix not recognized — select a provider below (e.g. Mistral, Together, or Custom OpenAI-Compatible)."}
+            </span>
+          )}
+        </label>
+
+        <div className="llm-grid">
+          <label className="field-group">
+            <span className="field-label">Provider</span>
+            <select
+              className="input"
+              value={llmDraft.provider}
+              onChange={(e) => setLlmDraft((d) => ({ ...d, provider: e.target.value }))}
+            >
+              <option value="auto">Auto-detect from key</option>
+              {providers.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.label}{p.free_tier ? " (Free Tier)" : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="field-group">
+            <span className="field-label">Model Override (optional)</span>
+            <input
+              className="input mono"
+              type="text"
+              placeholder={effectiveDraftProvider?.default_model || "provider default"}
+              value={llmDraft.model}
+              onChange={(e) => setLlmDraft((d) => ({ ...d, model: e.target.value }))}
+            />
+          </label>
+        </div>
+
+        {(llmDraft.provider === "openai-compatible" ||
+          llmDraft.provider === "openai" ||
+          Boolean(llmDraft.baseUrl)) && (
+          <label className="field-group">
+            <span className="field-label">Custom Base URL (HTTPS, optional)</span>
+            <input
+              className="input mono"
+              type="url"
+              placeholder="https://api.example.com/v1"
+              value={llmDraft.baseUrl}
+              onChange={(e) => setLlmDraft((d) => ({ ...d, baseUrl: e.target.value }))}
+            />
+          </label>
+        )}
+
+        <p className="muted small llm-privacy">
+          Stored only in this browser tab (<code>sessionStorage</code>), sent per RAG request,
+          and never saved or logged on the server. Using <code>sk-...</code> for DeepSeek?
+          Pick DeepSeek explicitly above.
+        </p>
+
+        <div className="llm-modal-actions">
+          <button type="button" className="btn ghost" onClick={resetLlmToDefault}>
+            {defaultConfigured ? "Use Server Default" : "Clear Key"}
+          </button>
+          <button type="submit" className="btn primary">
+            Save LLM Settings
+          </button>
+        </div>
+      </form>
+    </div>
+  ) : null;
+
   // ============================================================
   // HERO / LANDING VIEW (matches reference image)
   // ============================================================
@@ -366,43 +622,23 @@ export function App() {
             <span className={`status-dot ${health ? "online" : "offline"}`} />
             <span>{health ? "API Online" : "API Offline"}</span>
             {health && (
-              <span className={`mini-pill ${health.rag_enabled ? "ok" : "warn"}`}>
-                {health.rag_enabled ? "LLM Ready" : "No LLM Key"}
+              <span className={`mini-pill ${llmReady ? "ok" : "warn"}`}>
+                {hasUserKey ? "Your LLM Key" : defaultConfigured ? "Default LLM" : "No LLM Key"}
               </span>
             )}
           </div>
           <div className="row">
-            <div className="key-anchor">
-              <button
-                type="button"
-                className="glass-btn"
-                onClick={() => setShowKeyPopover((v) => !v)}
-              >
-                {apiKey ? "API Key ✓" : "API Key"}
-              </button>
-              {showKeyPopover && (
-                <div className="key-popover">
-                  <label className="field-label">Optional X-API-Key</label>
-                  <input
-                    className="input"
-                    type="password"
-                    placeholder="Enter API key..."
-                    value={apiKey}
-                    onChange={(e) => setApiKey(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="btn ghost small-btn"
-                    onClick={() => {
-                      setShowKeyPopover(false);
-                      void refreshRepos();
-                    }}
-                  >
-                    Done
-                  </button>
-                </div>
-              )}
-            </div>
+            <button
+              type="button"
+              className={`glass-btn ${hasUserKey ? "accent" : ""}`}
+              onClick={openLlmModal}
+            >
+              {hasUserKey
+                ? `LLM: ${activeUserProvider?.id || "custom"} ✓`
+                : defaultConfigured
+                ? "LLM Settings"
+                : "Add LLM Key"}
+            </button>
             {repos.length > 0 && (
               <button
                 type="button"
@@ -414,6 +650,7 @@ export function App() {
             )}
           </div>
         </header>
+        {llmModal}
 
         {/* Floating left tilted code window mockup */}
         <div className="floating-code" aria-hidden="true">
@@ -666,22 +903,25 @@ export function App() {
           <span className={`status-dot ${health ? "online" : "offline"}`} />
           <span>{health ? "API Connected" : "API Offline"}</span>
           {health && (
-            <span className={`mini-pill ${health.rag_enabled ? "ok" : "warn"}`}>
-              {health.rag_enabled ? "LLM Ready" : "No LLM Key"}
+            <span className={`mini-pill ${llmReady ? "ok" : "warn"}`}>
+              {hasUserKey ? "Your Key" : defaultConfigured ? "Default LLM" : "No LLM Key"}
             </span>
           )}
         </div>
 
         <div className="sidebar-section">
-          <label className="field-label">API Key (optional)</label>
           <div className="row">
-            <input
-              className="input grow"
-              placeholder="X-API-Key"
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-            />
+            <button
+              className={`btn ${hasUserKey ? "primary" : "ghost"} grow small-btn`}
+              type="button"
+              onClick={openLlmModal}
+            >
+              {hasUserKey
+                ? `LLM: ${activeUserProvider?.id || "custom"} ✓`
+                : defaultConfigured
+                ? `LLM: ${defaultProviderLabel || "Default"}`
+                : "Set LLM Key"}
+            </button>
             <button
               className="btn ghost icon-btn"
               type="button"
@@ -695,6 +935,7 @@ export function App() {
             </button>
           </div>
         </div>
+        {llmModal}
 
         <form onSubmit={handleSubmitRepo} className="sidebar-card stack">
           <div className="segmented full">
@@ -938,9 +1179,19 @@ export function App() {
             {tab === "chat" && (
               <section className="chat-shell">
                 <div className="chat-header">
-                  <span className="muted">
-                    Grounded conversation for <strong>{selectedRepo.name}</strong>
-                  </span>
+                  <div className="row" style={{ gap: 10 }}>
+                    <span className="muted">
+                      Grounded conversation for <strong>{selectedRepo.name}</strong>
+                    </span>
+                    <button
+                      type="button"
+                      className={`mini-pill clickable-pill ${llmReady ? "ok" : "warn"}`}
+                      onClick={openLlmModal}
+                      title="Change LLM provider, model, or API key"
+                    >
+                      {activeLlmLabel}
+                    </button>
+                  </div>
                   {activeMessages.length > 0 && (
                     <button
                       className="link-btn"
@@ -988,7 +1239,9 @@ export function App() {
                                 ({Math.round(m.response.grounding.grounding_score * 100)}%)
                               </span>
                               <span className="muted small mono">
-                                {m.response.provider_name} · {Math.round(m.response.elapsed_ms)}ms
+                                {m.response.provider_name} · {m.response.model_name}
+                                {m.response.key_source ? ` · ${m.response.key_source === "user" ? "your key" : "default"}` : ""} ·{" "}
+                                {Math.round(m.response.elapsed_ms)}ms
                               </span>
                             </div>
                           )}

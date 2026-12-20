@@ -124,22 +124,21 @@ def create_fastapi_app(
             raise BadRequestError("Request body must be a JSON object.")
         return payload
 
-    def _extract_auth(request: Request) -> Any:
-        api_key = request.headers.get("x-api-key")
-        if not api_key:
-            auth_header = request.headers.get("authorization", "")
-            if auth_header.lower().startswith("bearer "):
-                api_key = auth_header[7:].strip()
+    def _check_rate_limit(request: Request) -> None:
         client_host = request.client.host if request.client else None
-        return service.authorize(api_key, client_id=client_host)
+        service.enforce_rate_limit(client_id=client_host)
 
     @app.get("/health", tags=["system"])
     def health() -> dict[str, Any]:
         return service.health()
 
+    @app.get("/api/v1/llm/providers", tags=["llm"])
+    def list_llm_providers() -> dict[str, Any]:
+        return service.get_llm_providers()
+
     @app.post("/api/v1/repositories", tags=["repositories"], status_code=201)
     async def submit_repository(request: Request) -> Any:
-        auth = _extract_auth(request)
+        _check_rate_limit(request)
         payload = await _read_json(request)
         url = payload.get("url")
         local_path = payload.get("local_path")
@@ -147,11 +146,10 @@ def create_fastapi_app(
 
         if url:
             repo, job = service.register_github_repository(
-                auth, url, auto_index=auto_index
+                url, auto_index=auto_index
             )
         elif local_path:
             repo, job = service.register_local_repository(
-                auth,
                 local_path,
                 name=payload.get("name"),
                 auto_index=auto_index,
@@ -172,20 +170,20 @@ def create_fastapi_app(
 
     @app.get("/api/v1/repositories", tags=["repositories"])
     def list_repositories(request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
+        _check_rate_limit(request)
         return {
-            "repositories": [r.to_dict() for r in service.list_repositories(auth)]
+            "repositories": [r.to_dict() for r in service.list_repositories()]
         }
 
     @app.get("/api/v1/repositories/{repository_id}", tags=["repositories"])
     def get_repository(repository_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
-        return service.get_repository(auth, repository_id).to_dict()
+        _check_rate_limit(request)
+        return service.get_repository(repository_id).to_dict()
 
     @app.delete("/api/v1/repositories/{repository_id}", tags=["repositories"])
     def delete_repository(repository_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
-        service.delete_repository(auth, repository_id)
+        _check_rate_limit(request)
+        service.delete_repository(repository_id)
         return {"deleted": True, "repository_id": repository_id}
 
     @app.post(
@@ -194,31 +192,30 @@ def create_fastapi_app(
         status_code=202,
     )
     async def trigger_index(repository_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
+        _check_rate_limit(request)
         body = await request.body()
         full_rebuild = False
         if body:
             payload = await _read_json(request)
             full_rebuild = bool(payload.get("full_rebuild", False))
-        job = service.start_indexing(auth, repository_id, full_rebuild=full_rebuild)
+        job = service.start_indexing(repository_id, full_rebuild=full_rebuild)
         return job.to_dict()
 
     @app.get("/api/v1/repositories/{repository_id}/graph", tags=["analysis"])
     def get_graph(repository_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
-        return service.get_dependency_graph(auth, repository_id)
+        _check_rate_limit(request)
+        return service.get_dependency_graph(repository_id)
 
     @app.get("/api/v1/jobs/{job_id}", tags=["indexing"])
     def get_job(job_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
-        return service.get_job(auth, job_id).to_dict()
+        _check_rate_limit(request)
+        return service.get_job(job_id).to_dict()
 
     @app.post("/api/v1/repositories/{repository_id}/search", tags=["retrieval"])
     async def search_repository(repository_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
+        _check_rate_limit(request)
         payload = await _read_json(request)
         return service.search(
-            auth,
             repository_id,
             query=str(payload.get("query", "")),
             mode=str(payload.get("mode", "hybrid")),
@@ -233,13 +230,16 @@ def create_fastapi_app(
 
     @app.post("/api/v1/repositories/{repository_id}/query", tags=["rag"])
     async def query_repository(repository_id: str, request: Request) -> dict[str, Any]:
-        auth = _extract_auth(request)
+        _check_rate_limit(request)
         payload = await _read_json(request)
         return service.query_rag(
-            auth,
             repository_id,
             question=str(payload.get("question", "")),
             session_id=payload.get("session_id"),
+            llm_api_key=request.headers.get("x-llm-api-key"),
+            llm_provider=request.headers.get("x-llm-provider"),
+            llm_model=request.headers.get("x-llm-model"),
+            llm_base_url=request.headers.get("x-llm-base-url"),
         )
 
     return app

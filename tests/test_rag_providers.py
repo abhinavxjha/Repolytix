@@ -8,6 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from app.rag import (
+    AnthropicLLMProvider,
     GeminiLLMProvider,
     LLMMessage,
     LLMProviderError,
@@ -15,6 +16,10 @@ from app.rag import (
     OllamaLLMProvider,
     OpenAICompatibleLLMProvider,
     create_llm_provider,
+    detect_llm_provider,
+    get_default_model_for_provider,
+    get_provider_rag_profile,
+    list_supported_providers,
 )
 
 
@@ -210,9 +215,9 @@ def test_create_llm_provider_easy_switching(monkeypatch: pytest.MonkeyPatch):
     assert gem.provider_name == "gemini"
     assert gem.model_name == "gemini-2.5-flash"
 
-    groq = create_llm_provider("groq", model_name="llama-3.3-70b-versatile")
+    groq = create_llm_provider("groq", model_name="openai/gpt-oss-120b")
     assert groq.provider_name == "groq"
-    assert groq.model_name == "llama-3.3-70b-versatile"
+    assert groq.model_name == "openai/gpt-oss-120b"
 
     oai = create_llm_provider("openai")
     assert oai.provider_name == "openai"
@@ -220,6 +225,117 @@ def test_create_llm_provider_easy_switching(monkeypatch: pytest.MonkeyPatch):
     oll = create_llm_provider("ollama")
     assert oll.provider_name == "ollama"
 
+    auto_gem = create_llm_provider("auto", api_key="AIzaTestKey123")
+    assert auto_gem.provider_name == "gemini"
+
+    auto_groq = create_llm_provider("auto", api_key="gsk_test_123")
+    assert auto_groq.provider_name == "groq"
+    assert auto_groq.model_name == "openai/gpt-oss-120b"
+
+    auto_or = create_llm_provider("auto", api_key="sk-or-v1-test")
+    assert auto_or.provider_name == "openrouter"
+    assert auto_or.model_name == "openrouter/free"
+
+    auto_ant = create_llm_provider("auto", api_key="sk-ant-api03-test")
+    assert auto_ant.provider_name == "anthropic"
+
+    with pytest.raises(ValueError, match="auto-detect"):
+        create_llm_provider("auto", api_key="unknown-prefix-key")
+
     with pytest.raises(ValueError, match="Unsupported LLM provider"):
         create_llm_provider("unknown-provider")
+
+
+def test_anthropic_provider_contract_and_error_redaction():
+    provider = AnthropicLLMProvider(
+        model_name="claude-3-5-haiku-latest",
+        api_key="sk-ant-secret",
+    )
+    captured = {}
+
+    def fake_urlopen(request, timeout=0):
+        captured["url"] = request.full_url
+        captured["api_key"] = request.get_header("X-api-key")
+        captured["version"] = request.get_header("Anthropic-version")
+        captured["body"] = json.loads(request.data.decode("utf-8"))
+        return _FakeHTTPResponse(
+            {
+                "model": "claude-3-5-haiku-latest",
+                "content": [{"type": "text", "text": "Cited [app/main.py:1-2]."}],
+                "usage": {"input_tokens": 30, "output_tokens": 9},
+                "stop_reason": "end_turn",
+            }
+        )
+
+    messages = [
+        LLMMessage(role=MessageRole.SYSTEM, content="Be strict."),
+        LLMMessage(role=MessageRole.USER, content="Hi"),
+    ]
+    with patch("urllib.request.urlopen", side_effect=fake_urlopen):
+        resp = provider.generate(messages, temperature=0.1, max_tokens=200)
+
+    assert captured["url"] == "https://api.anthropic.com/v1/messages"
+    assert captured["api_key"] == "sk-ant-secret"
+    assert captured["version"] == "2023-06-01"
+    assert captured["body"]["system"] == "Be strict."
+    assert resp.content == "Cited [app/main.py:1-2]."
+    assert resp.prompt_tokens == 30
+    assert resp.completion_tokens == 9
+    assert resp.finish_reason == "end_turn"
+
+    err_body = BytesIO(
+        json.dumps({"error": {"message": "bad key sk-ant-secret"}}).encode("utf-8")
+    )
+    with patch(
+        "urllib.request.urlopen",
+        side_effect=urllib.error.HTTPError(
+            url=captured["url"], code=401, msg="Unauthorized", hdrs=None, fp=err_body
+        ),
+    ):
+        with pytest.raises(LLMProviderError) as exc_info:
+            provider.generate([LLMMessage(role=MessageRole.USER, content="Hi")])
+    assert "sk-ant-secret" not in str(exc_info.value)
+
+
+def test_provider_detection_rag_profiles_and_ssrf_guards():
+    assert detect_llm_provider("AIzaABC") == "gemini"
+    assert detect_llm_provider("gsk_ABC") == "groq"
+    assert detect_llm_provider("sk-or-v1-ABC") == "openrouter"
+    assert detect_llm_provider("sk-ant-ABC") == "anthropic"
+    assert detect_llm_provider("xai-ABC") == "xai"
+    assert detect_llm_provider("sk-proj-ABC") == "openai"
+    assert detect_llm_provider("sk-ABC") == "openai"
+    assert detect_llm_provider("custom-token") is None
+
+    assert get_default_model_for_provider("openrouter") == "openrouter/free"
+    assert (
+        get_provider_rag_profile("gemini")["max_context_tokens"]
+        > get_provider_rag_profile("groq")["max_context_tokens"]
+    )
+    catalog_ids = {p["id"] for p in list_supported_providers()}
+    assert {"gemini", "groq", "openrouter", "openai", "anthropic"}.issubset(catalog_ids)
+
+    with pytest.raises(ValueError, match="https"):
+        create_llm_provider(
+            "openai-compatible",
+            api_key="tok",
+            base_url="http://api.example.com/v1",
+            allow_private_base_url=False,
+        )
+    with pytest.raises(ValueError, match="public HTTPS"):
+        create_llm_provider(
+            "openai-compatible",
+            api_key="tok",
+            base_url="https://localhost/v1",
+            allow_private_base_url=False,
+        )
+    with pytest.raises(ValueError, match="private or loopback"):
+        create_llm_provider(
+            "openai-compatible",
+            api_key="tok",
+            base_url="https://169.254.169.254/latest/meta-data",
+            allow_private_base_url=False,
+        )
+    with pytest.raises(ValueError, match="server default"):
+        create_llm_provider("ollama", allow_private_base_url=False)
 

@@ -52,5 +52,6 @@ npm run dev
 - Static analysis only: repository code is never executed, imported, or installed (`setup.py` is parsed via `ast.parse`).
 - Strict symlink and repository-boundary checks across ingestion, discovery, manifest loading, chunking, and local storage.
 - Retrieved source blocks are wrapped in `<source>` untrusted-data tags for prompt-injection resistance.
-- Constant-time API key comparison (`hmac.compare_digest`), sliding-window rate limiting, and per-tenant isolation across repositories and jobs.
+- Sliding-window per-client rate limiting protects public deployments without requiring an app login key.
+- Flexible LLM keys: supports a server default LLM key from environment variables plus per-request visitor-supplied LLM keys (never persisted or logged on the server), with SSRF protection on custom HTTPS base URLs.
 

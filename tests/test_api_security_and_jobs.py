@@ -3,31 +3,12 @@ from __future__ import annotations
 import pytest
 
 from app.api import (
-    APIKeyAuthenticator,
-    AuthError,
     BackgroundJobManager,
     JobStatus,
     NotFoundError,
     RateLimitError,
     SlidingWindowRateLimiter,
 )
-
-
-def test_api_key_authenticator_modes_and_tenant_mapping():
-    open_auth = APIKeyAuthenticator(require_auth=False, default_tenant_id="dev")
-    assert open_auth.authenticate(None).tenant_id == "dev"
-
-    strict_auth = APIKeyAuthenticator(
-        {"key-alpha": "tenant-a", "key-beta": "tenant-b"},
-        require_auth=True,
-    )
-    assert strict_auth.authenticate("key-alpha").tenant_id == "tenant-a"
-    assert strict_auth.authenticate("key-beta").tenant_id == "tenant-b"
-
-    with pytest.raises(AuthError, match="Missing"):
-        strict_auth.authenticate(None)
-    with pytest.raises(AuthError, match="Invalid"):
-        strict_auth.authenticate("wrong-key")
 
 
 def test_sliding_window_rate_limiter_enforces_and_resets():

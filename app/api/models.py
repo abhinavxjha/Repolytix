@@ -19,10 +19,6 @@ class BadRequestError(APIError):
     status_code: int = 400
 
 
-class AuthError(APIError):
-    status_code: int = 401
-
-
 class NotFoundError(APIError):
     status_code: int = 404
 
@@ -36,16 +32,8 @@ class RateLimitError(APIError):
 
 
 # ============================================================
-# Auth, Config & Job Models
+# Config & Job Models
 # ============================================================
-
-
-@dataclass(frozen=True, slots=True)
-class AuthContext:
-    """Authenticated caller identity used for tenant isolation."""
-
-    tenant_id: str
-    api_key_id: str
 
 
 class JobStatus(str, Enum):
@@ -98,7 +86,6 @@ class RepositoryRecord:
 class BackendConfig:
     """Configuration for the backend API service."""
 
-    require_auth: bool = False
     rate_limit_requests: int = 60
     rate_limit_window_seconds: float = 60.0
     max_worker_threads: int = 2

@@ -15,15 +15,21 @@ from app.rag.models import (
 )
 from app.rag.pipeline import ConversationHistory, PromptBuilder, RAGPipeline
 from app.rag.providers import (
+    AnthropicLLMProvider,
     GeminiLLMProvider,
     LLMProvider,
     OllamaLLMProvider,
     OpenAICompatibleLLMProvider,
     create_llm_provider,
+    detect_llm_provider,
+    get_default_model_for_provider,
+    get_provider_rag_profile,
+    list_supported_providers,
 )
 from app.rag.tokens import ContextBuilder, TokenEstimator
 
 __all__ = [
+    "AnthropicLLMProvider",
     "Citation",
     "CitationValidator",
     "ContextBuilder",
@@ -47,6 +53,10 @@ __all__ = [
     "RAGResponse",
     "TokenEstimator",
     "create_llm_provider",
+    "detect_llm_provider",
     "extract_citations",
+    "get_default_model_for_provider",
+    "get_provider_rag_profile",
+    "list_supported_providers",
 ]
 

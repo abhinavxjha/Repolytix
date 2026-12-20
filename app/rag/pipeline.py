@@ -184,6 +184,14 @@ class RAGPipeline:
     def history(self) -> ConversationHistory:
         return self._history
 
+    @property
+    def llm_provider(self) -> LLMProvider:
+        return self._llm_provider
+
+    @property
+    def default_config(self) -> RAGConfig:
+        return self._default_config
+
     def ask(
         self,
         repository_id: str,
