@@ -17,6 +17,8 @@ export interface HealthPayload {
   rag_enabled: boolean;
   default_llm_provider?: string | null;
   default_llm_model?: string | null;
+  embedding_backend?: string | null;
+  vector_store_backend?: string | null;
 }
 
 export interface LLMProviderInfo {
@@ -110,15 +112,32 @@ export interface GraphNode {
   name: string;
   file_path: string | null;
   dependency_kind: string;
+  language?: string | null;
   is_internal: boolean;
+}
+
+export interface ImportedSymbolRecord {
+  name: string;
+  alias?: string | null;
+}
+
+export interface EdgeImportRecord {
+  statement: string;
+  start_line: number;
+  end_line?: number;
+  imported_symbols?: ImportedSymbolRecord[];
+  relative_level?: number;
 }
 
 export interface GraphEdge {
   source_id: string;
   target_id: string;
+  source_file?: string;
+  target_file?: string | null;
   dependency_kind: string;
+  resolution_status?: string;
   is_self_import: boolean;
-  imports?: Array<{ statement: string; start_line: number }>;
+  imports?: EdgeImportRecord[];
 }
 
 export interface GraphStatistics {
@@ -162,7 +181,11 @@ export function detectProviderFromKey(apiKey: string): string | null {
   if (cleaned.startsWith("sk-or-")) return "openrouter";
   if (cleaned.startsWith("sk-ant-")) return "anthropic";
   if (cleaned.startsWith("xai-")) return "xai";
-  if (cleaned.startsWith("sk-proj-") || cleaned.startsWith("sk-svcacct-") || cleaned.startsWith("sk-")) {
+  if (
+    cleaned.startsWith("sk-proj-") ||
+    cleaned.startsWith("sk-svcacct-") ||
+    cleaned.startsWith("sk-")
+  ) {
     return "openai";
   }
   return null;
@@ -234,6 +257,16 @@ export const api = {
       { method: "DELETE", headers: buildHeaders() }
     ),
 
+  reindexRepository: (repoId: string, fullRebuild = false) =>
+    requestJson<JobRecord>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}/index`,
+      {
+        method: "POST",
+        headers: buildHeaders(),
+        body: JSON.stringify({ full_rebuild: fullRebuild }),
+      }
+    ),
+
   getJob: (jobId: string) =>
     requestJson<JobRecord>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
       headers: buildHeaders(),
@@ -248,7 +281,7 @@ export const api = {
   search: (
     repoId: string,
     query: string,
-    options: { mode: string; filePathPrefix?: string; kinds?: string[] }
+    options: { mode: string; filePathPrefix?: string; kinds?: string[]; topK?: number }
   ) =>
     requestJson<SearchPayload>(
       `/api/v1/repositories/${encodeURIComponent(repoId)}/search`,
@@ -258,7 +291,7 @@ export const api = {
         body: JSON.stringify({
           query,
           mode: options.mode,
-          top_k: 10,
+          top_k: options.topK ?? 12,
           file_path_prefix: options.filePathPrefix || undefined,
           kinds: options.kinds && options.kinds.length > 0 ? options.kinds : undefined,
         }),
@@ -280,3 +313,285 @@ export const api = {
       }
     ),
 };
+
+// ============================================================
+// Client-side Repository Insights & Formatting Helpers
+// ============================================================
+
+export interface ParsedRepoMeta {
+  owner: string | null;
+  name: string;
+  branch: string;
+  displayUrl: string;
+}
+
+export function parseRepositoryMeta(repo: RepositoryRecord): ParsedRepoMeta {
+  if (!repo.source_url) {
+    return {
+      owner: "local",
+      name: repo.name,
+      branch: "workspace",
+      displayUrl: repo.local_path,
+    };
+  }
+  try {
+    const parsed = new URL(repo.source_url);
+    const parts = parsed.pathname.split("/").filter(Boolean);
+    const owner = parts[0] || null;
+    const rawName = (parts[1] || repo.name).replace(/\.git$/i, "");
+    const treeIdx = parts.indexOf("tree");
+    const branch = treeIdx >= 0 && parts[treeIdx + 1] ? parts[treeIdx + 1] : "default";
+    return {
+      owner,
+      name: rawName,
+      branch,
+      displayUrl: repo.source_url.replace(/\.git$/i, ""),
+    };
+  } catch {
+    return {
+      owner: null,
+      name: repo.name,
+      branch: "default",
+      displayUrl: repo.source_url,
+    };
+  }
+}
+
+export interface ModuleHotspot {
+  nodeId: string;
+  filePath: string | null;
+  incoming: number;
+  outgoing: number;
+  score: number;
+  inCycle: boolean;
+}
+
+export interface RepoInsights {
+  internalNodes: GraphNode[];
+  externalNodes: GraphNode[];
+  stdlibNodes: GraphNode[];
+  fileCount: number;
+  folderCount: number;
+  languages: Array<{ name: string; count: number; pct: number }>;
+  hotspots: ModuleHotspot[];
+  healthScore: number;
+  healthLabel: "Healthy" | "Moderate" | "Needs Attention";
+  complexityLabel: "Low" | "Moderate" | "High";
+  avgFanOut: number;
+  insights: string[];
+}
+
+function inferLanguage(node: GraphNode): string {
+  if (node.language) return node.language;
+  const p = node.file_path?.toLowerCase() || "";
+  if (p.endsWith(".py") || p.endsWith(".pyi") || p.endsWith(".pyw")) return "Python";
+  if (p.endsWith(".ts") || p.endsWith(".tsx")) return "TypeScript";
+  if (p.endsWith(".js") || p.endsWith(".jsx")) return "JavaScript";
+  if (p.endsWith(".go")) return "Go";
+  if (p.endsWith(".rs")) return "Rust";
+  if (p.endsWith(".java")) return "Java";
+  return "Python";
+}
+
+export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
+  if (!data) {
+    return {
+      internalNodes: [],
+      externalNodes: [],
+      stdlibNodes: [],
+      fileCount: 0,
+      folderCount: 0,
+      languages: [],
+      hotspots: [],
+      healthScore: 100,
+      healthLabel: "Healthy",
+      complexityLabel: "Low",
+      avgFanOut: 0,
+      insights: [],
+    };
+  }
+
+  const internalNodes = data.graph.nodes.filter((n) => n.is_internal);
+  const externalNodes = data.graph.nodes.filter((n) => n.dependency_kind === "external");
+  const stdlibNodes = data.graph.nodes.filter((n) => n.dependency_kind === "standard_library");
+
+  const files = new Set<string>();
+  const folders = new Set<string>();
+  const langCounts = new Map<string, number>();
+
+  for (const node of internalNodes) {
+    if (node.file_path) {
+      files.add(node.file_path);
+      const segs = node.file_path.split("/").filter(Boolean);
+      for (let i = 1; i < segs.length; i++) {
+        folders.add(segs.slice(0, i).join("/"));
+      }
+    }
+    const lang = inferLanguage(node);
+    langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
+  }
+
+  const langTotal = Math.max(internalNodes.length, 1);
+  const languages = Array.from(langCounts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({
+      name,
+      count,
+      pct: Math.round((count / langTotal) * 100),
+    }));
+
+  const cycleSet = new Set<string>();
+  for (const c of data.cyclic_components) {
+    for (const id of c.nodes) cycleSet.add(id);
+  }
+
+  const incoming = new Map<string, number>();
+  const outgoing = new Map<string, number>();
+  for (const edge of data.graph.edges) {
+    outgoing.set(edge.source_id, (outgoing.get(edge.source_id) || 0) + 1);
+    incoming.set(edge.target_id, (incoming.get(edge.target_id) || 0) + 1);
+  }
+
+  const hotspots: ModuleHotspot[] = internalNodes
+    .map((n) => {
+      const inc = incoming.get(n.node_id) || 0;
+      const out = outgoing.get(n.node_id) || 0;
+      return {
+        nodeId: n.node_id,
+        filePath: n.file_path,
+        incoming: inc,
+        outgoing: out,
+        score: inc * 1.4 + out,
+        inCycle: cycleSet.has(n.node_id),
+      };
+    })
+    .sort((a, b) => b.score - a.score || a.nodeId.localeCompare(b.nodeId))
+    .slice(0, 8);
+
+  const stats = data.statistics;
+  const cycles = stats?.cyclic_components ?? data.cyclic_components.length;
+  const unresolved = stats?.unresolved_imports ?? 0;
+  const selfCount = stats?.self_imports ?? data.self_imports.length;
+  const totalImports = Math.max(stats?.total_import_records ?? data.graph.edges.length, 1);
+  const internalEdges = stats?.internal_edges ?? 0;
+  const avgFanOut =
+    internalNodes.length > 0 ? Number((internalEdges / internalNodes.length).toFixed(1)) : 0;
+
+  // Deterministic structural health score (0-100).
+  const cyclePenalty = Math.min(35, cycles * 12);
+  const unresolvedPenalty = Math.min(30, Math.round((unresolved / totalImports) * 100));
+  const selfPenalty = Math.min(15, selfCount * 5);
+  const couplingPenalty = avgFanOut > 6 ? 12 : avgFanOut > 4 ? 6 : 0;
+  const healthScore = Math.max(15, 100 - cyclePenalty - unresolvedPenalty - selfPenalty - couplingPenalty);
+
+  const healthLabel =
+    healthScore >= 80 ? "Healthy" : healthScore >= 55 ? "Moderate" : "Needs Attention";
+  const complexityLabel =
+    avgFanOut >= 4.5 || internalNodes.length >= 80
+      ? "High"
+      : avgFanOut >= 2 || internalNodes.length >= 25
+      ? "Moderate"
+      : "Low";
+
+  const insights: string[] = [];
+  if (hotspots.length > 0 && hotspots[0].score > 0) {
+    insights.push(
+      `Core hub module is ${hotspots[0].nodeId} (${hotspots[0].incoming} incoming, ${hotspots[0].outgoing} outgoing edges).`
+    );
+  }
+  if (cycles > 0) {
+    insights.push(
+      `${cycles} circular dependency component${cycles === 1 ? "" : "s"} detected — consider introducing interfaces or inverting imports.`
+    );
+  } else {
+    insights.push("Dependency graph is acyclic across internal modules with clean directional flow.");
+  }
+  if (unresolved > 0) {
+    insights.push(
+      `${unresolved} import${unresolved === 1 ? "" : "s"} could not be resolved statically (missing local target, optional package, or dynamic import).`
+    );
+  }
+  if (externalNodes.length > 0) {
+    insights.push(
+      `Relies on ${externalNodes.length} external package${externalNodes.length === 1 ? "" : "s"} and ${stdlibNodes.length} standard-library module${stdlibNodes.length === 1 ? "" : "s"}.`
+    );
+  }
+
+  return {
+    internalNodes,
+    externalNodes,
+    stdlibNodes,
+    fileCount: files.size || stats?.analyzed_files || internalNodes.length,
+    folderCount: folders.size,
+    languages,
+    hotspots,
+    healthScore,
+    healthLabel,
+    complexityLabel,
+    avgFanOut,
+    insights,
+  };
+}
+
+export function buildMarkdownReport(
+  repo: RepositoryRecord,
+  graph: GraphPayload | null,
+  insights: RepoInsights,
+  aiSummary: string | null
+): string {
+  const meta = parseRepositoryMeta(repo);
+  const stats = graph?.statistics;
+  const lines: string[] = [
+    `# Repolytix Analysis Summary — ${meta.owner ? `${meta.owner}/` : ""}${meta.name}`,
+    "",
+    `- **Source:** ${meta.displayUrl}`,
+    `- **Branch:** ${meta.branch}`,
+    `- **Generated:** ${new Date().toISOString()}`,
+    `- **Health Score:** ${insights.healthScore}/100 (${insights.healthLabel})`,
+    `- **Structural Complexity:** ${insights.complexityLabel} (avg fan-out: ${insights.avgFanOut})`,
+    "",
+    "## Metrics",
+    "",
+    `- Internal modules: ${insights.internalNodes.length}`,
+    `- Files analyzed: ${stats?.analyzed_files ?? insights.fileCount}`,
+    `- Folders: ${insights.folderCount}`,
+    `- Semantic chunks indexed: ${repo.chunk_count}`,
+    `- Internal edges: ${stats?.internal_edges ?? 0}`,
+    `- External packages: ${insights.externalNodes.length}`,
+    `- Stdlib modules: ${insights.stdlibNodes.length}`,
+    `- Circular dependency components: ${stats?.cyclic_components ?? 0}`,
+    `- Self-imports: ${stats?.self_imports ?? 0}`,
+    `- Unresolved imports: ${stats?.unresolved_imports ?? 0}`,
+    "",
+  ];
+
+  if (aiSummary) {
+    lines.push("## AI-Generated Summary", "", aiSummary, "");
+  }
+
+  if (insights.insights.length > 0) {
+    lines.push("## Architectural Insights", "");
+    for (const item of insights.insights) {
+      lines.push(`- ${item}`);
+    }
+    lines.push("");
+  }
+
+  if (insights.hotspots.length > 0) {
+    lines.push("## Key Modules & Hotspots", "", "| Module | File | Incoming | Outgoing | Cycle |", "|---|---|---:|---:|---|");
+    for (const h of insights.hotspots) {
+      lines.push(`| \`${h.nodeId}\` | \`${h.filePath || "—"}\` | ${h.incoming} | ${h.outgoing} | ${h.inCycle ? "Yes" : "No"} |`);
+    }
+    lines.push("");
+  }
+
+  if (graph && graph.cyclic_components.length > 0) {
+    lines.push("## Circular Dependencies", "");
+    for (const c of graph.cyclic_components) {
+      lines.push(`- ${c.nodes.join(" ⇄ ")}`);
+    }
+    lines.push("");
+  }
+
+  return lines.join("\n");
+}

@@ -1,8 +1,10 @@
 import { useMemo, useState } from "react";
-import { GraphNode, GraphPayload } from "./api";
+import { GraphNode, GraphPayload } from "../api";
+import { SearchIcon } from "./Icons";
 
 interface Props {
   data: GraphPayload;
+  onInspectRelationships?: (nodeId: string) => void;
 }
 
 interface PositionedNode extends GraphNode {
@@ -13,10 +15,10 @@ interface PositionedNode extends GraphNode {
 }
 
 function nodeColor(node: PositionedNode): string {
-  if (node.inCycle) return "#f85149";
-  if (node.dependency_kind === "internal") return "#58a6ff";
-  if (node.dependency_kind === "external") return "#a371f7";
-  return "#3fb950";
+  if (node.inCycle) return "var(--danger)";
+  if (node.dependency_kind === "internal") return "var(--blue)";
+  if (node.dependency_kind === "external") return "var(--violet)";
+  return "var(--success)";
 }
 
 function shortLabel(name: string): string {
@@ -25,7 +27,7 @@ function shortLabel(name: string): string {
   return `…${parts.slice(-2).join(".")}`;
 }
 
-export function DependencyGraphView({ data }: Props) {
+export function DependencyGraphView({ data, onInspectRelationships }: Props) {
   const [viewMode, setViewMode] = useState<"graph" | "edges">("graph");
   const [showStdlib, setShowStdlib] = useState(false);
   const [showExternal, setShowExternal] = useState(true);
@@ -66,7 +68,6 @@ export function DependencyGraphView({ data }: Props) {
     [data.graph.edges, visibleNodeIds]
   );
 
-  // Deterministic ring layout separating internal modules (inner ring) from external/stdlib (outer ring).
   const { width, height, positioned, byId } = useMemo(() => {
     const count = Math.max(visibleNodes.length, 1);
     const size = Math.min(1100, Math.max(640, 480 + count * 18));
@@ -120,16 +121,18 @@ export function DependencyGraphView({ data }: Props) {
   }, [selectedNodeId, outgoing, incoming]);
 
   return (
-    <div className="graph-shell">
-      <div className="toolbar">
+    <div className="stack-md">
+      <div className="glass-panel toolbar-card">
         <div className="segmented">
           <button
+            type="button"
             className={viewMode === "graph" ? "seg active" : "seg"}
             onClick={() => setViewMode("graph")}
           >
             Visual Map
           </button>
           <button
+            type="button"
             className={viewMode === "edges" ? "seg active" : "seg"}
             onClick={() => setViewMode("edges")}
           >
@@ -137,81 +140,55 @@ export function DependencyGraphView({ data }: Props) {
           </button>
         </div>
 
-        <input
-          className="input filter-input"
-          placeholder="Filter modules..."
-          value={filterText}
-          onChange={(e) => setFilterText(e.target.value)}
-        />
+        <div className="search-inline grow">
+          <SearchIcon size={14} />
+          <input
+            placeholder="Filter modules..."
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+          />
+        </div>
 
         <label className="chip-toggle">
-          <input
-            type="checkbox"
-            checked={showExternal}
-            onChange={(e) => setShowExternal(e.target.checked)}
-          />
+          <input type="checkbox" checked={showExternal} onChange={(e) => setShowExternal(e.target.checked)} />
           External
         </label>
         <label className="chip-toggle">
-          <input
-            type="checkbox"
-            checked={showStdlib}
-            onChange={(e) => setShowStdlib(e.target.checked)}
-          />
+          <input type="checkbox" checked={showStdlib} onChange={(e) => setShowStdlib(e.target.checked)} />
           Stdlib
         </label>
         <label className="chip-toggle">
-          <input
-            type="checkbox"
-            checked={cyclesOnly}
-            onChange={(e) => setCyclesOnly(e.target.checked)}
-          />
+          <input type="checkbox" checked={cyclesOnly} onChange={(e) => setCyclesOnly(e.target.checked)} />
           Cycles Only
         </label>
       </div>
 
-      <div className="legend">
-        <span><i className="dot" style={{ background: "#58a6ff" }} /> Internal</span>
-        <span><i className="dot" style={{ background: "#f85149" }} /> In Cycle</span>
-        <span><i className="dot" style={{ background: "#a371f7" }} /> External</span>
-        <span><i className="dot" style={{ background: "#3fb950" }} /> Stdlib</span>
-        <span className="muted right">
-          Showing {visibleNodes.length} nodes · {visibleEdges.length} edges
+      <div className="legend-bar">
+        <span><i className="legend-dot" style={{ background: "var(--blue)" }} /> Internal</span>
+        <span><i className="legend-dot" style={{ background: "var(--danger)" }} /> In Cycle</span>
+        <span><i className="legend-dot" style={{ background: "var(--violet)" }} /> External</span>
+        <span><i className="legend-dot" style={{ background: "var(--success)" }} /> Stdlib</span>
+        <span className="muted small push-right">
+          {visibleNodes.length} nodes · {visibleEdges.length} edges
         </span>
       </div>
 
       {viewMode === "graph" ? (
-        <div className="graph-grid">
-          <div className="svg-canvas">
+        <div className="split-panel graph-split">
+          <div className="glass-panel graph-canvas-wrap">
             {positioned.length === 0 ? (
-              <div className="empty-state">
+              <div className="empty-inline tall">
                 <strong>No matching nodes</strong>
-                <p className="muted">Try clearing your filter or enabling Stdlib / External.</p>
+                <p className="muted small">Clear the filter or enable External / Stdlib modules.</p>
               </div>
             ) : (
               <svg viewBox={`0 0 ${width} ${height}`} className="graph-svg">
                 <defs>
-                  <marker
-                    id="arrow"
-                    viewBox="0 0 10 10"
-                    refX="18"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#4f6079" />
+                  <marker id="rx-arrow" viewBox="0 0 10 10" refX="18" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--graph-edge)" />
                   </marker>
-                  <marker
-                    id="arrow-active"
-                    viewBox="0 0 10 10"
-                    refX="18"
-                    refY="5"
-                    markerWidth="6"
-                    markerHeight="6"
-                    orient="auto-start-reverse"
-                  >
-                    <path d="M 0 0 L 10 5 L 0 10 z" fill="#58a6ff" />
+                  <marker id="rx-arrow-active" viewBox="0 0 10 10" refX="18" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+                    <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--indigo)" />
                   </marker>
                 </defs>
 
@@ -234,7 +211,7 @@ export function DependencyGraphView({ data }: Props) {
                         cy={src.y - 14}
                         r={12}
                         fill="none"
-                        stroke={isHighlighted ? "#d29922" : "#253041"}
+                        stroke={isHighlighted ? "var(--amber)" : "var(--graph-edge)"}
                         strokeWidth={isHighlighted ? 2 : 1}
                         opacity={isHighlighted ? 0.95 : 0.25}
                       />
@@ -250,22 +227,24 @@ export function DependencyGraphView({ data }: Props) {
                       y2={dst.y}
                       stroke={
                         selectedNodeId && isHighlighted
-                          ? "#58a6ff"
+                          ? "var(--indigo)"
                           : isCycleEdge
-                          ? "#f85149"
-                          : "#38465a"
+                          ? "var(--danger)"
+                          : "var(--graph-edge)"
                       }
                       strokeWidth={selectedNodeId && isHighlighted ? 2.2 : 1.2}
-                      opacity={isHighlighted ? 0.85 : 0.14}
+                      opacity={isHighlighted ? 0.8 : 0.14}
                       markerEnd={
-                        selectedNodeId && isHighlighted ? "url(#arrow-active)" : "url(#arrow)"
+                        selectedNodeId && isHighlighted
+                          ? "url(#rx-arrow-active)"
+                          : "url(#rx-arrow)"
                       }
                     />
                   );
                 })}
 
                 {positioned.map((node) => {
-                  const dimmed = selectedNodeId && !connectedToSelected.has(node.node_id);
+                  const dimmed = Boolean(selectedNodeId && !connectedToSelected.has(node.node_id));
                   const isSelected = node.node_id === selectedNodeId;
                   const fill = nodeColor(node);
 
@@ -273,10 +252,8 @@ export function DependencyGraphView({ data }: Props) {
                     <g
                       key={node.node_id}
                       className="graph-node"
-                      opacity={dimmed ? 0.25 : 1}
-                      onClick={() =>
-                        setSelectedNodeId(isSelected ? null : node.node_id)
-                      }
+                      opacity={dimmed ? 0.22 : 1}
+                      onClick={() => setSelectedNodeId(isSelected ? null : node.node_id)}
                     >
                       <title>{node.node_id}</title>
                       <circle
@@ -284,15 +261,10 @@ export function DependencyGraphView({ data }: Props) {
                         cy={node.y}
                         r={isSelected ? 12 : node.is_internal ? 9 : 7}
                         fill={fill}
-                        stroke={isSelected ? "#ffffff" : "#0b0f17"}
-                        strokeWidth={isSelected ? 2.5 : 1.5}
+                        stroke={isSelected ? "var(--text)" : "var(--bg)"}
+                        strokeWidth={isSelected ? 2.5 : 1.8}
                       />
-                      <text
-                        x={node.x}
-                        y={node.y + 22}
-                        textAnchor="middle"
-                        className="node-label"
-                      >
+                      <text x={node.x} y={node.y + 22} textAnchor="middle" className="node-label">
                         {shortLabel(node.name)}
                       </text>
                     </g>
@@ -302,71 +274,84 @@ export function DependencyGraphView({ data }: Props) {
             )}
           </div>
 
-          <aside className="inspector-card">
+          <aside className="glass-panel detail-pane">
             {!selectedNode ? (
-              <div className="inspector-empty">
-                <h4>Node Inspector</h4>
-                <p className="muted">
-                  Click any module node to inspect its incoming dependents, outgoing
-                  imports, and cycle membership.
+              <div className="empty-inline tall">
+                <strong>Node Inspector</strong>
+                <p className="muted small">
+                  Click any node in the graph to highlight incoming dependents, outgoing imports, and cycle membership.
                 </p>
               </div>
             ) : (
-              <div>
-                <div className="inspector-head">
-                  <span
-                    className="badge"
-                    style={{ background: `${nodeColor(selectedNode)}22`, color: nodeColor(selectedNode) }}
-                  >
-                    {selectedNode.dependency_kind}
-                  </span>
-                  <button
-                    className="link-btn"
-                    onClick={() => setSelectedNodeId(null)}
-                  >
+              <div className="stack-md">
+                <div className="between">
+                  <span className="pill info">{selectedNode.dependency_kind}</span>
+                  <button type="button" className="link-btn" onClick={() => setSelectedNodeId(null)}>
                     Clear
                   </button>
                 </div>
-                <h4 className="mono break">{selectedNode.name}</h4>
-                {selectedNode.file_path && (
-                  <p className="muted mono break">{selectedNode.file_path}</p>
-                )}
-                <div className="pill-flags">
-                  {selectedNode.inCycle && <span className="badge danger">In Cycle</span>}
-                  {selectedNode.isSelfImport && <span className="badge warn">Self-Import</span>}
-                </div>
 
-                <div className="inspector-section">
-                  <h5>Depends On ({outgoing.length})</h5>
-                  {outgoing.length === 0 ? (
-                    <span className="muted">None</span>
-                  ) : (
-                    outgoing.map((id) => (
-                      <button
-                        key={`out-${id}`}
-                        className="dep-pill"
-                        onClick={() => byId.has(id) && setSelectedNodeId(id)}
-                      >
-                        → {id}
-                      </button>
-                    ))
+                <div>
+                  <h4 className="mono break">{selectedNode.name}</h4>
+                  {selectedNode.file_path && (
+                    <p className="muted mono small break">{selectedNode.file_path}</p>
                   )}
                 </div>
 
-                <div className="inspector-section">
+                {(selectedNode.inCycle || selectedNode.isSelfImport) && (
+                  <div className="row-wrap">
+                    {selectedNode.inCycle && <span className="pill danger">In Cycle</span>}
+                    {selectedNode.isSelfImport && <span className="pill warn">Self-Import</span>}
+                  </div>
+                )}
+
+                {selectedNode.is_internal && onInspectRelationships && (
+                  <button
+                    type="button"
+                    className="primary-btn compact full"
+                    onClick={() => onInspectRelationships(selectedNode.node_id)}
+                  >
+                    Open Relationships
+                  </button>
+                )}
+
+                <div className="inspector-group">
+                  <h5>Depends On ({outgoing.length})</h5>
+                  {outgoing.length === 0 ? (
+                    <span className="muted small">None</span>
+                  ) : (
+                    <div className="stack-xs">
+                      {outgoing.map((id) => (
+                        <button
+                          key={`out-${id}`}
+                          type="button"
+                          className="dep-item mono"
+                          onClick={() => byId.has(id) && setSelectedNodeId(id)}
+                        >
+                          → {id}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div className="inspector-group">
                   <h5>Imported By ({incoming.length})</h5>
                   {incoming.length === 0 ? (
-                    <span className="muted">None</span>
+                    <span className="muted small">None</span>
                   ) : (
-                    incoming.map((id) => (
-                      <button
-                        key={`in-${id}`}
-                        className="dep-pill"
-                        onClick={() => byId.has(id) && setSelectedNodeId(id)}
-                      >
-                        ← {id}
-                      </button>
-                    ))
+                    <div className="stack-xs">
+                      {incoming.map((id) => (
+                        <button
+                          key={`in-${id}`}
+                          type="button"
+                          className="dep-item mono"
+                          onClick={() => byId.has(id) && setSelectedNodeId(id)}
+                        >
+                          ← {id}
+                        </button>
+                      ))}
+                    </div>
                   )}
                 </div>
               </div>
@@ -374,18 +359,20 @@ export function DependencyGraphView({ data }: Props) {
           </aside>
         </div>
       ) : (
-        <div className="card">
+        <div className="glass-panel">
           {visibleEdges.length === 0 ? (
-            <p className="muted">No edges match the current filters.</p>
+            <div className="empty-inline">
+              <strong>No matching edges</strong>
+            </div>
           ) : (
-            <div className="edge-table">
+            <div className="edge-list">
               {visibleEdges.map((e, idx) => (
                 <div key={`${e.source_id}-${e.target_id}-${idx}`} className="edge-row">
-                  <span className="mono">{e.source_id}</span>
+                  <span className="mono break">{e.source_id}</span>
                   <span className="edge-arrow">→</span>
-                  <span className="mono">{e.target_id}</span>
-                  <span className="edge-kind">{e.dependency_kind}</span>
-                  {e.is_self_import && <span className="badge warn">self</span>}
+                  <span className="mono break">{e.target_id}</span>
+                  <span className="pill neutral">{e.dependency_kind}</span>
+                  {e.is_self_import && <span className="pill warn">self</span>}
                 </div>
               ))}
             </div>
