@@ -128,6 +128,16 @@ class RetrievalEngine:
     # Retrieval Entry Point
     # --------------------------------------------------------
 
+    def file_hits(self, repository_id: str, file_path: str) -> tuple[RetrievalHit, ...]:
+        """Read one exact path in source order, only from the registered index."""
+        index = self._repo_graph_indexes.get(repository_id)
+        if index is None:
+            return ()
+        return tuple(
+            self._to_hit(_CandidateState(chunk, ""), "file", None)
+            for chunk in index.chunks_by_file.get(file_path, ())
+        )
+
     def retrieve(
         self,
         repository_id: str,

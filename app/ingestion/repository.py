@@ -1,3 +1,4 @@
+import configparser
 import os
 import re
 import shutil
@@ -85,6 +86,24 @@ class RepositoryManager:
             raise RepositoryError("Invalid GitHub owner or repository name.")
 
         return f"https://github.com/{owner}/{repository}.git"
+
+    def stored_snapshot(self, url: str) -> Path | None:
+        """Only reopen a matching Git checkout inside the managed storage tree."""
+        normalized = self.validate_url(url)
+        relative = normalized.removeprefix("https://github.com/").removesuffix(".git")
+        destination = self.storage_path / relative
+        config = destination / ".git" / "config"
+        if not config.is_file() or not (destination / ".git" / "HEAD").is_file():
+            return None
+        parser = configparser.RawConfigParser(strict=False)
+        try:
+            if destination.resolve() != destination or config.resolve() != config:
+                return None
+            parser.read(config, encoding="utf-8")
+            origin = parser.get('remote "origin"', "url", fallback="")
+            return destination if origin == normalized else None
+        except (OSError, UnicodeError, configparser.Error, RuntimeError):
+            return None
 
     def clone(self, url: str) -> Path:
         """Clone a public GitHub repository safely into local storage."""

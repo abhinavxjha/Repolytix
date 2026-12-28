@@ -35,8 +35,8 @@ function buildFileTree(nodes: GraphNode[]): TreeNode[] {
   }
 
   for (const mod of nodes) {
-    if (!mod.is_internal) continue;
-    const pathStr = mod.file_path || `${mod.name.replace(/\./g, "/")}.py`;
+    if (!mod.is_internal || !mod.file_path) continue;
+    const pathStr = mod.file_path;
     const parts = pathStr.split("/").filter(Boolean);
     if (parts.length === 0) continue;
 
@@ -97,25 +97,26 @@ function buildFileTree(nodes: GraphNode[]): TreeNode[] {
 
 export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: Props) {
   const [filter, setFilter] = useState("");
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
   const internalNodes = useMemo(
-    () => data.graph.nodes.filter((n) => n.is_internal),
-    [data.graph.nodes]
+    () => data.graph.nodes.filter((n) => n.is_internal && Boolean(n.file_path)),
+    [data.graph.nodes],
   );
 
   const filteredNodes = useMemo(() => {
     const q = filter.trim().toLowerCase();
     if (!q) return internalNodes;
     return internalNodes.filter(
-      (n) =>
-        (n.file_path || "").toLowerCase().includes(q) ||
-        n.name.toLowerCase().includes(q)
+      (n) => (n.file_path || "").toLowerCase().includes(q) || n.name.toLowerCase().includes(q),
     );
   }, [internalNodes, filter]);
 
   const tree = useMemo(() => buildFileTree(filteredNodes), [filteredNodes]);
+  const [expanded, setExpanded] = useState(
+    () => new Set(tree.filter((item) => item.isDir).map((item) => item.fullPath)),
+  );
 
   const edgeCounts = useMemo(() => {
     const out = new Map<string, number>();
@@ -129,11 +130,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
 
   const selectedModule = useMemo(() => {
     if (!selectedPath) return null;
-    return (
-      internalNodes.find(
-        (n) => (n.file_path || `${n.name.replace(/\./g, "/")}.py`) === selectedPath
-      ) || null
-    );
+    return internalNodes.find((n) => (n.file_path || `${n.name.replace(/\./g, "/")}.py`) === selectedPath) || null;
   }, [internalNodes, selectedPath]);
 
   const cycleSet = useMemo(() => {
@@ -153,7 +150,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
     });
   }
 
-  function expandAll() {
+  function expandAll(nodes = tree) {
     const all = new Set<string>();
     function walk(list: TreeNode[]) {
       for (const item of list) {
@@ -163,18 +160,19 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
         }
       }
     }
-    walk(tree);
+    walk(nodes);
     setExpanded(all);
   }
 
   function renderNodes(list: TreeNode[], depth = 0) {
     return list.map((item) => {
       if (item.isDir) {
-        const isOpen = Boolean(filter.trim()) || depth === 0 || expanded.has(item.fullPath);
+        const isOpen = expanded.has(item.fullPath);
         return (
           <div key={`d-${item.fullPath}`}>
             <button
               type="button"
+              aria-expanded={isOpen}
               className="tree-row dir"
               style={{ paddingLeft: `${12 + depth * 18}px` }}
               onClick={() => toggleDir(item.fullPath)}
@@ -223,17 +221,17 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
             <input
               placeholder="Filter files or modules..."
               value={filter}
-              onChange={(e) => setFilter(e.target.value)}
+              onChange={(e) => {
+                const text = e.target.value;
+                setFilter(text);
+                if (text.trim()) expandAll(buildFileTree(internalNodes));
+              }}
             />
           </div>
-          <button type="button" className="subtle-btn small" onClick={expandAll}>
+          <button type="button" className="subtle-btn small" onClick={() => expandAll()}>
             Expand All
           </button>
-          <button
-            type="button"
-            className="subtle-btn small"
-            onClick={() => setExpanded(new Set())}
-          >
+          <button type="button" className="subtle-btn small" onClick={() => setExpanded(new Set())}>
             Collapse
           </button>
         </div>
@@ -250,37 +248,29 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
         </div>
       </div>
 
-      <div className="glass-panel detail-pane">
+      <div className="glass-panel detail-pane" key={selectedPath}>
         {!selectedModule ? (
           <div className="empty-inline tall">
             <FolderIcon size={24} />
             <strong>Select a file or module</strong>
-            <p className="muted small">
-              Inspect its module identity, import activity, cycle membership, and jump directly into code or relationships.
-            </p>
+            <p className="muted small">Choose a file from the tree to see which modules use it.</p>
           </div>
         ) : (
           <div className="stack-md">
             <div className="row-wrap">
               <span className="pill info">{selectedModule.dependency_kind}</span>
-              {cycleSet.has(selectedModule.node_id) && (
-                <span className="pill danger">In Cycle</span>
-              )}
-              {selectedModule.language && (
-                <span className="pill neutral">{selectedModule.language}</span>
-              )}
+              {cycleSet.has(selectedModule.node_id) && <span className="pill danger">In Cycle</span>}
+              {selectedModule.language && <span className="pill neutral">{selectedModule.language}</span>}
             </div>
 
             <div>
               <h3 className="mono break">{selectedModule.name}</h3>
-              {selectedModule.file_path && (
-                <p className="muted mono small break">{selectedModule.file_path}</p>
-              )}
+              {selectedModule.file_path && <p className="muted mono small break">{selectedModule.file_path}</p>}
             </div>
 
             <div className="mini-stat-grid">
               <div className="mini-stat">
-                <span className="muted small">Outgoing Imports</span>
+                <span className="muted small">Imports</span>
                 <strong>{edgeCounts.out.get(selectedModule.node_id) || 0}</strong>
               </div>
               <div className="mini-stat">
@@ -295,7 +285,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
                 className="primary-btn compact full"
                 onClick={() => onInspectRelationships(selectedModule.node_id)}
               >
-                Explore Relationships
+                Inspect dependencies
               </button>
               {selectedModule.file_path && (
                 <button
@@ -303,7 +293,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
                   className="subtle-btn full"
                   onClick={() => onOpenCode(selectedModule.file_path!)}
                 >
-                  Open in Code Navigation
+                  Open code
                 </button>
               )}
             </div>
@@ -313,4 +303,3 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
     </div>
   );
 }
-

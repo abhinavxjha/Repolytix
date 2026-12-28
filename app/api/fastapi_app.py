@@ -1,4 +1,5 @@
 import importlib
+from asyncio import to_thread
 from contextlib import asynccontextmanager
 from typing import Any, Callable
 
@@ -145,8 +146,8 @@ def create_fastapi_app(
         auto_index = bool(payload.get("auto_index", True))
 
         if url:
-            repo, job = service.register_github_repository(
-                url, auto_index=auto_index
+            repo, job = await to_thread(
+                service.register_github_repository, url, auto_index=auto_index
             )
         elif local_path:
             repo, job = service.register_local_repository(
@@ -172,7 +173,11 @@ def create_fastapi_app(
     def list_repositories(request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         return {
-            "repositories": [r.to_dict() for r in service.list_repositories()]
+            "repositories": [r.to_dict() for r in service.list_repositories()],
+            "active_jobs": [
+                job.to_dict() for job in service.list_jobs()
+                if job.status.value in ("queued", "running")
+            ],
         }
 
     @app.get("/api/v1/repositories/{repository_id}", tags=["repositories"])
@@ -211,11 +216,17 @@ def create_fastapi_app(
         _check_rate_limit(request)
         return service.get_job(job_id).to_dict()
 
+    @app.get("/api/v1/repositories/{repository_id}/chunks", tags=["retrieval"])
+    def get_file_chunks(repository_id: str, path: str, request: Request) -> dict[str, Any]:
+        _check_rate_limit(request)
+        return service.file_chunks(repository_id, path)
+
     @app.post("/api/v1/repositories/{repository_id}/search", tags=["retrieval"])
     async def search_repository(repository_id: str, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         payload = await _read_json(request)
-        return service.search(
+        return await to_thread(
+            service.search,
             repository_id,
             query=str(payload.get("query", "")),
             mode=str(payload.get("mode", "hybrid")),
@@ -232,7 +243,8 @@ def create_fastapi_app(
     async def query_repository(repository_id: str, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         payload = await _read_json(request)
-        return service.query_rag(
+        return await to_thread(
+            service.query_rag,
             repository_id,
             question=str(payload.get("question", "")),
             session_id=payload.get("session_id"),

@@ -27,7 +27,7 @@ interface Props {
   onSend: (text: string) => void;
   onClear: () => void;
   onOpenLlmSettings: () => void;
-  onOpenCitation: (filePath: string) => void;
+  onOpenCitation: (filePath: string, line?: number) => void;
 }
 
 export function RagChatView({
@@ -46,7 +46,8 @@ export function RagChatView({
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const list = endRef.current?.parentElement;
+    if (list) list.scrollTop = list.scrollHeight;
   }, [messages.length, asking]);
 
   function handleSubmit(e: React.FormEvent) {
@@ -59,7 +60,7 @@ export function RagChatView({
       <div className="chat-top">
         <div className="row-wrap">
           <span className="muted small">
-            Grounded Q&amp;A for <strong className="text-main">{repoName}</strong>
+            Chatting about <strong className="text-main">{repoName}</strong>
           </span>
           <button
             type="button"
@@ -72,7 +73,7 @@ export function RagChatView({
           </button>
         </div>
         {messages.length > 0 && (
-          <button type="button" className="link-btn small" onClick={onClear}>
+          <button type="button" className="link-btn small" disabled={asking || !messages.length} onClick={onClear}>
             Clear chat
           </button>
         )}
@@ -82,20 +83,15 @@ export function RagChatView({
         {messages.length === 0 ? (
           <div className="chat-empty">
             <div className="hero-badge inline-badge">
-              <SparkleIcon size={13} /> Citation-Verified RAG
+              <SparkleIcon size={13} /> Source citations
             </div>
             <h3>Ask anything about {repoName}</h3>
             <p className="muted small">
-              Answers are grounded strictly in indexed repository code with clickable file and line citations.
+              Choose a question or write your own. Shift + Enter adds a new line.
             </p>
             <div className="starter-grid">
               {STARTER_PROMPTS.map((p) => (
-                <button
-                  key={p}
-                  type="button"
-                  className="starter-card"
-                  onClick={() => onSend(p)}
-                >
+                <button key={p} type="button" className="starter-card" onClick={() => onSend(p)}>
                   {p}
                 </button>
               ))}
@@ -105,14 +101,14 @@ export function RagChatView({
           messages.map((m) => (
             <div key={m.id} className={`chat-msg ${m.role}`}>
               <div className="chat-bubble">
-                {m.response && (
+                {m.response?.grounding && (
                   <div className="row-wrap badge-bar">
                     <span className={`pill ${m.response.grounding.is_grounded ? "ok" : "warn"}`}>
                       {m.response.refused
                         ? "Insufficient Context"
                         : m.response.grounding.is_grounded
-                        ? "Grounded"
-                        : "Verify Citations"}{" "}
+                          ? "Grounded"
+                          : "Verify Citations"}{" "}
                       ({Math.round(m.response.grounding.grounding_score * 100)}%)
                     </span>
                     <span className="muted small mono">
@@ -127,15 +123,16 @@ export function RagChatView({
 
                 <pre className="chat-text">{m.content}</pre>
 
-                {m.response && m.response.grounding.citations.length > 0 && (
+                {m.response?.grounding && m.response.grounding.citations?.length > 0 && (
                   <div className="citation-list">
-                    {m.response.grounding.citations.map((c) => (
+                    {m.response.grounding.citations.map((c, index) => (
                       <button
-                        key={c.raw_text}
+                        key={index + c.raw_text}
                         type="button"
                         className={`cite-pill mono ${c.is_valid ? "ok" : "warn"}`}
                         title={c.reason || `Open ${c.file_path} in Code Navigation`}
-                        onClick={() => onOpenCitation(c.file_path)}
+                        disabled={!c.is_valid}
+                        onClick={() => onOpenCitation(c.file_path, c.start_line ?? undefined)}
                       >
                         {c.raw_text}
                       </button>
@@ -143,7 +140,7 @@ export function RagChatView({
                   </div>
                 )}
 
-                {m.response && m.response.grounding.warnings.length > 0 && (
+                {m.response?.grounding && m.response.grounding.warnings?.length > 0 && (
                   <div className="warn-notes">
                     {m.response.grounding.warnings.map((w, i) => (
                       <div key={i} className="muted small">
@@ -160,7 +157,7 @@ export function RagChatView({
         {asking && (
           <div className="chat-msg assistant">
             <div className="chat-bubble typing-bubble">
-              <span className="pulse-dot" /> Retrieving context &amp; composing grounded answer…
+              <span className="pulse-dot" /> Reading the repository…
             </div>
           </div>
         )}
@@ -168,22 +165,26 @@ export function RagChatView({
       </div>
 
       <form className="chat-composer" onSubmit={handleSubmit}>
-        <input
+        <textarea
+          rows={2}
+          aria-label="Ask about this repository"
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              if (!asking && question.trim()) onSend(question);
+            }
+          }}
           className="field-input grow"
           placeholder={
             llmReady
-              ? "Ask a grounded question about this codebase..."
+              ? "Ask about a file, function or design decision…"
               : "Set an LLM API key first, or ask once configured..."
           }
           value={question}
           onChange={(e) => onQuestionChange(e.target.value)}
           disabled={asking}
         />
-        <button
-          type="submit"
-          className="primary-btn compact"
-          disabled={asking || !question.trim()}
-        >
+        <button type="submit" className="primary-btn compact" disabled={asking || !question.trim()}>
           <span>{asking ? "Thinking" : "Ask"}</span>
           <ArrowRightIcon size={14} />
         </button>
@@ -191,4 +192,3 @@ export function RagChatView({
     </div>
   );
 }
-

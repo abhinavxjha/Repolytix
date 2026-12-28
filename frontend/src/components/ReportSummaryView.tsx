@@ -1,10 +1,4 @@
-import {
-  buildMarkdownReport,
-  GraphPayload,
-  parseRepositoryMeta,
-  RepoInsights,
-  RepositoryRecord,
-} from "../api";
+import { buildMarkdownReport, GraphPayload, parseRepositoryMeta, RepoInsights, RepositoryRecord } from "../api";
 import { FileDownIcon, SparkleIcon } from "./Icons";
 
 interface Props {
@@ -37,7 +31,7 @@ export function ReportSummaryView({
     a.href = url;
     a.download = `${meta.name}-repolytix-summary.md`;
     a.click();
-    URL.revokeObjectURL(url);
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function downloadPdf() {
@@ -47,23 +41,17 @@ export function ReportSummaryView({
   return (
     <div className="stack-md">
       <div className="glass-panel between-wrap no-print">
-        <div>
-          <h3>Downloadable Summary Report</h3>
-          <p className="muted small">
-            Export a clean PDF (via print preview) or Markdown summary containing repository metrics, health indicators, dependency hotspots, and optional AI synthesis.
-          </p>
-        </div>
         <div className="row-wrap">
           {!aiSummary && (
             <button
               type="button"
               className="subtle-btn"
               onClick={onGenerateSummary}
-              disabled={generatingSummary || !llmReady}
+              disabled={generatingSummary}
               title={llmReady ? "Include a grounded AI summary in the report" : "Configure an LLM key first"}
             >
               <SparkleIcon size={14} />
-              {generatingSummary ? "Generating…" : "Include AI Summary"}
+              {generatingSummary ? "Generating…" : llmReady ? "Include AI Summary" : "Set up AI summary"}
             </button>
           )}
           <button type="button" className="subtle-btn" onClick={downloadMarkdown}>
@@ -72,7 +60,7 @@ export function ReportSummaryView({
           </button>
           <button type="button" className="primary-btn compact" onClick={downloadPdf}>
             <FileDownIcon size={14} />
-            Download PDF Summary
+            Print / Save PDF
           </button>
         </div>
       </div>
@@ -93,11 +81,7 @@ export function ReportSummaryView({
             <strong>{insights.healthScore}/100</strong>
             <span
               className={`pill ${
-                insights.healthLabel === "Healthy"
-                  ? "ok"
-                  : insights.healthLabel === "Moderate"
-                  ? "warn"
-                  : "danger"
+                insights.healthLabel === "Healthy" ? "ok" : insights.healthLabel === "Moderate" ? "warn" : "danger"
               }`}
             >
               {insights.healthLabel}
@@ -194,4 +178,3 @@ export function ReportSummaryView({
     </div>
   );
 }
-

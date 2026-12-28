@@ -4,31 +4,7 @@ interface IconProps {
 }
 
 export function BrandGlyph({ size = 28, className = "" }: IconProps) {
-  return (
-    <svg
-      viewBox="0 0 64 48"
-      width={size}
-      height={Math.round(size * 0.75)}
-      fill="none"
-      className={className}
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id="repolytixGlyphGrad" x1="0%" y1="0%" x2="100%" y2="100%">
-          <stop offset="0%" stopColor="#60a5fa" />
-          <stop offset="52%" stopColor="#818cf8" />
-          <stop offset="100%" stopColor="#a78bfa" />
-        </linearGradient>
-      </defs>
-      <path
-        d="M21 12L7 24L21 36M43 12L57 24L43 36M36 7L28 41"
-        stroke="url(#repolytixGlyphGrad)"
-        strokeWidth="5.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
-  );
+  return <img width={size} height={size} className={className} src="/mark.svg" alt="" />;
 }
 
 export function SunIcon({ size = 16 }: IconProps) {

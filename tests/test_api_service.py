@@ -151,6 +151,14 @@ def test_backend_service_end_to_end_and_dynamic_llm(tmp_path: Path):
         assert "app.auth" in graph_payload["graph"]["adjacency"]["app.main"]
         assert json.loads(json.dumps(graph_payload))["repository_id"] == repo.repository_id
 
+        chunks = service.file_chunks(repo.repository_id, "app/auth.py")["hits"]
+        assert any(hit["symbol_name"] == "verify_token" for hit in chunks)
+        assert all(hit["file_path"] == "app/auth.py" for hit in chunks)
+        lines = [hit["start_line"] for hit in chunks]
+        assert lines == sorted(lines)
+        for path in ("app/", "../app/auth.py", "missing.py"):
+            assert not service.file_chunks(repo.repository_id, path)["hits"]
+
         search_payload = service.search(repo.repository_id, "verify_token", top_k=3)
         assert search_payload["hits"][0]["file_path"] == "app/auth.py"
 
@@ -413,3 +421,25 @@ def test_app_main_lightweight_mode_end_to_end(
         service.shutdown(wait=True)
         metadata_store.close()
 
+
+def test_graph_includes_navigable_import_diagnostics(tmp_path: Path):
+    service, metadata = _build_service(tmp_path)
+    repo_dir = tmp_path / "diagnostics"
+    _create_sample_repo(repo_dir)
+    (repo_dir / "app/auth.py").write_text(
+        "# missing dependency\nfrom .missing import check\n", encoding="utf-8"
+    )
+    try:
+        repo, _ = service.register_local_repository(repo_dir, auto_index=False)
+        service.index_repository_sync(repo.repository_id)
+        problems = service.get_dependency_graph(repo.repository_id)["unresolved_imports"]
+        assert any(
+            item["source_file"] == "app/auth.py"
+            and item["start_line"] == 2
+            and "missing" in item["statement"]
+            and item["reason"]
+            for item in problems
+        )
+    finally:
+        service.shutdown()
+        metadata.close()

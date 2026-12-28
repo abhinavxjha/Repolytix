@@ -161,6 +161,7 @@ export interface GraphStatistics {
 }
 
 export interface GraphPayload {
+  unresolved_imports?: { source_file: string; start_line: number; statement: string; reason: string }[];
   repository_id: string;
   graph: {
     nodes: GraphNode[];
@@ -181,11 +182,7 @@ export function detectProviderFromKey(apiKey: string): string | null {
   if (cleaned.startsWith("sk-or-")) return "openrouter";
   if (cleaned.startsWith("sk-ant-")) return "anthropic";
   if (cleaned.startsWith("xai-")) return "xai";
-  if (
-    cleaned.startsWith("sk-proj-") ||
-    cleaned.startsWith("sk-svcacct-") ||
-    cleaned.startsWith("sk-")
-  ) {
+  if (cleaned.startsWith("sk-proj-") || cleaned.startsWith("sk-svcacct-") || cleaned.startsWith("sk-")) {
     return "openai";
   }
   return null;
@@ -213,10 +210,38 @@ function buildHeaders(llm?: UserLLMSettings | null): HeadersInit {
 }
 
 async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), options);
+  let res: Response;
+  try {
+    res = await fetch(apiUrl(path), {
+      ...options,
+      signal:
+        options.signal ??
+        AbortSignal.timeout(
+          path === "/api/v1/repositories" && options.method === "POST"
+            ? 330000
+            : options.method === "POST"
+              ? 180000
+              : 20000,
+        ),
+    });
+  } catch (e) {
+    if (e instanceof DOMException && e.name === "TimeoutError") {
+      throw new Error("Request timed out. Check Repositories before retrying an analysis.");
+    }
+    throw new Error("Could not reach the Repolytix API. Check your connection and try again.");
+  }
   if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Request failed (${res.status})`);
+    const body = await res.json().catch(() => null);
+    const detail = body?.detail;
+    if (Array.isArray(detail)) throw new Error(detail.map((item) => item.msg).join(" · "));
+    if (typeof detail === "string") throw new Error(detail);
+    throw new Error(
+      res.status === 429
+        ? "Too many requests. Try again in a minute."
+        : res.status >= 500
+          ? "Analysis service unavailable. Check the backend and try again."
+          : `Request failed (${res.status})`,
+    );
   }
   return res.json() as Promise<T>;
 }
@@ -227,45 +252,36 @@ export const api = {
   getLLMProviders: () => requestJson<LLMProvidersPayload>("/api/v1/llm/providers", {}),
 
   listRepositories: () =>
-    requestJson<{ repositories: RepositoryRecord[] }>("/api/v1/repositories", {
+    requestJson<{ repositories: RepositoryRecord[]; active_jobs?: JobRecord[] }>("/api/v1/repositories", {
       headers: buildHeaders(),
     }),
 
   submitRepository: (url: string) =>
-    requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>(
-      "/api/v1/repositories",
-      {
-        method: "POST",
-        headers: buildHeaders(),
-        body: JSON.stringify({ url, auto_index: true }),
-      }
-    ),
+    requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>("/api/v1/repositories", {
+      method: "POST",
+      headers: buildHeaders(),
+      body: JSON.stringify({ url, auto_index: true }),
+    }),
 
   submitLocalRepository: (localPath: string, name?: string) =>
-    requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>(
-      "/api/v1/repositories",
-      {
-        method: "POST",
-        headers: buildHeaders(),
-        body: JSON.stringify({ local_path: localPath, name, auto_index: true }),
-      }
-    ),
+    requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>("/api/v1/repositories", {
+      method: "POST",
+      headers: buildHeaders(),
+      body: JSON.stringify({ local_path: localPath, name, auto_index: true }),
+    }),
 
   deleteRepository: (repoId: string) =>
-    requestJson<{ deleted: boolean }>(
-      `/api/v1/repositories/${encodeURIComponent(repoId)}`,
-      { method: "DELETE", headers: buildHeaders() }
-    ),
+    requestJson<{ deleted: boolean }>(`/api/v1/repositories/${encodeURIComponent(repoId)}`, {
+      method: "DELETE",
+      headers: buildHeaders(),
+    }),
 
   reindexRepository: (repoId: string, fullRebuild = false) =>
-    requestJson<JobRecord>(
-      `/api/v1/repositories/${encodeURIComponent(repoId)}/index`,
-      {
-        method: "POST",
-        headers: buildHeaders(),
-        body: JSON.stringify({ full_rebuild: fullRebuild }),
-      }
-    ),
+    requestJson<JobRecord>(`/api/v1/repositories/${encodeURIComponent(repoId)}/index`, {
+      method: "POST",
+      headers: buildHeaders(),
+      body: JSON.stringify({ full_rebuild: fullRebuild }),
+    }),
 
   getJob: (jobId: string) =>
     requestJson<JobRecord>(`/api/v1/jobs/${encodeURIComponent(jobId)}`, {
@@ -273,45 +289,39 @@ export const api = {
     }),
 
   getGraph: (repoId: string) =>
-    requestJson<GraphPayload>(
-      `/api/v1/repositories/${encodeURIComponent(repoId)}/graph`,
-      { headers: buildHeaders() }
+    requestJson<GraphPayload>(`/api/v1/repositories/${encodeURIComponent(repoId)}/graph`, {
+      headers: buildHeaders(),
+    }),
+
+  fileChunks: (repoId: string, path: string) =>
+    requestJson<{ hits: RetrievalHit[] }>(
+      `/api/v1/repositories/${encodeURIComponent(repoId)}/chunks?path=${encodeURIComponent(path)}`,
+      { headers: buildHeaders() },
     ),
 
   search: (
     repoId: string,
     query: string,
-    options: { mode: string; filePathPrefix?: string; kinds?: string[]; topK?: number }
+    options: { mode: string; filePathPrefix?: string; kinds?: string[]; topK?: number },
   ) =>
-    requestJson<SearchPayload>(
-      `/api/v1/repositories/${encodeURIComponent(repoId)}/search`,
-      {
-        method: "POST",
-        headers: buildHeaders(),
-        body: JSON.stringify({
-          query,
-          mode: options.mode,
-          top_k: options.topK ?? 12,
-          file_path_prefix: options.filePathPrefix || undefined,
-          kinds: options.kinds && options.kinds.length > 0 ? options.kinds : undefined,
-        }),
-      }
-    ),
+    requestJson<SearchPayload>(`/api/v1/repositories/${encodeURIComponent(repoId)}/search`, {
+      method: "POST",
+      headers: buildHeaders(),
+      body: JSON.stringify({
+        query,
+        mode: options.mode,
+        top_k: options.topK ?? 12,
+        file_path_prefix: options.filePathPrefix || undefined,
+        kinds: options.kinds && options.kinds.length > 0 ? options.kinds : undefined,
+      }),
+    }),
 
-  queryRag: (
-    repoId: string,
-    question: string,
-    sessionId: string,
-    llmSettings?: UserLLMSettings | null
-  ) =>
-    requestJson<RAGResponse>(
-      `/api/v1/repositories/${encodeURIComponent(repoId)}/query`,
-      {
-        method: "POST",
-        headers: buildHeaders(llmSettings),
-        body: JSON.stringify({ question, session_id: sessionId }),
-      }
-    ),
+  queryRag: (repoId: string, question: string, sessionId: string, llmSettings?: UserLLMSettings | null) =>
+    requestJson<RAGResponse>(`/api/v1/repositories/${encodeURIComponent(repoId)}/query`, {
+      method: "POST",
+      headers: buildHeaders(llmSettings),
+      body: JSON.stringify({ question, session_id: sessionId }),
+    }),
 };
 
 // ============================================================
@@ -427,11 +437,15 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
         folders.add(segs.slice(0, i).join("/"));
       }
     }
+    if (!node.file_path) continue;
     const lang = inferLanguage(node);
     langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
   }
 
-  const langTotal = Math.max(internalNodes.length, 1);
+  const langTotal = Math.max(
+    Array.from(langCounts.values()).reduce((a, b) => a + b, 0),
+    1,
+  );
   const languages = Array.from(langCounts.entries())
     .sort((a, b) => b[1] - a[1])
     .map(([name, count]) => ({
@@ -474,8 +488,7 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
   const selfCount = stats?.self_imports ?? data.self_imports.length;
   const totalImports = Math.max(stats?.total_import_records ?? data.graph.edges.length, 1);
   const internalEdges = stats?.internal_edges ?? 0;
-  const avgFanOut =
-    internalNodes.length > 0 ? Number((internalEdges / internalNodes.length).toFixed(1)) : 0;
+  const avgFanOut = internalNodes.length > 0 ? Number((internalEdges / internalNodes.length).toFixed(1)) : 0;
 
   // Deterministic structural health score (0-100).
   const cyclePenalty = Math.min(35, cycles * 12);
@@ -484,36 +497,35 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
   const couplingPenalty = avgFanOut > 6 ? 12 : avgFanOut > 4 ? 6 : 0;
   const healthScore = Math.max(15, 100 - cyclePenalty - unresolvedPenalty - selfPenalty - couplingPenalty);
 
-  const healthLabel =
-    healthScore >= 80 ? "Healthy" : healthScore >= 55 ? "Moderate" : "Needs Attention";
+  const healthLabel = healthScore >= 80 ? "Healthy" : healthScore >= 55 ? "Moderate" : "Needs Attention";
   const complexityLabel =
     avgFanOut >= 4.5 || internalNodes.length >= 80
       ? "High"
       : avgFanOut >= 2 || internalNodes.length >= 25
-      ? "Moderate"
-      : "Low";
+        ? "Moderate"
+        : "Low";
 
   const insights: string[] = [];
   if (hotspots.length > 0 && hotspots[0].score > 0) {
     insights.push(
-      `Core hub module is ${hotspots[0].nodeId} (${hotspots[0].incoming} incoming, ${hotspots[0].outgoing} outgoing edges).`
+      `Core hub module is ${hotspots[0].nodeId} (${hotspots[0].incoming} incoming, ${hotspots[0].outgoing} outgoing edges).`,
     );
   }
   if (cycles > 0) {
     insights.push(
-      `${cycles} circular dependency component${cycles === 1 ? "" : "s"} detected — consider introducing interfaces or inverting imports.`
+      `${cycles} circular dependency component${cycles === 1 ? "" : "s"} detected — consider introducing interfaces or inverting imports.`,
     );
   } else {
     insights.push("Dependency graph is acyclic across internal modules with clean directional flow.");
   }
   if (unresolved > 0) {
     insights.push(
-      `${unresolved} import${unresolved === 1 ? "" : "s"} could not be resolved statically (missing local target, optional package, or dynamic import).`
+      `${unresolved} import${unresolved === 1 ? "" : "s"} could not be resolved statically (missing local target, optional package, or dynamic import).`,
     );
   }
   if (externalNodes.length > 0) {
     insights.push(
-      `Relies on ${externalNodes.length} external package${externalNodes.length === 1 ? "" : "s"} and ${stdlibNodes.length} standard-library module${stdlibNodes.length === 1 ? "" : "s"}.`
+      `Relies on ${externalNodes.length} external package${externalNodes.length === 1 ? "" : "s"} and ${stdlibNodes.length} standard-library module${stdlibNodes.length === 1 ? "" : "s"}.`,
     );
   }
 
@@ -537,7 +549,7 @@ export function buildMarkdownReport(
   repo: RepositoryRecord,
   graph: GraphPayload | null,
   insights: RepoInsights,
-  aiSummary: string | null
+  aiSummary: string | null,
 ): string {
   const meta = parseRepositoryMeta(repo);
   const stats = graph?.statistics;
@@ -578,9 +590,16 @@ export function buildMarkdownReport(
   }
 
   if (insights.hotspots.length > 0) {
-    lines.push("## Key Modules & Hotspots", "", "| Module | File | Incoming | Outgoing | Cycle |", "|---|---|---:|---:|---|");
+    lines.push(
+      "## Key Modules & Hotspots",
+      "",
+      "| Module | File | Incoming | Outgoing | Cycle |",
+      "|---|---|---:|---:|---|",
+    );
     for (const h of insights.hotspots) {
-      lines.push(`| \`${h.nodeId}\` | \`${h.filePath || "—"}\` | ${h.incoming} | ${h.outgoing} | ${h.inCycle ? "Yes" : "No"} |`);
+      lines.push(
+        `| \`${h.nodeId}\` | \`${h.filePath || "—"}\` | ${h.incoming} | ${h.outgoing} | ${h.inCycle ? "Yes" : "No"} |`,
+      );
     }
     lines.push("");
   }

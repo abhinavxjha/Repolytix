@@ -103,6 +103,19 @@ class TestRepositoryManager(unittest.TestCase):
         self.assertTrue(result.is_dir())
         mock_run.assert_called_once()
 
+    def test_reopen_only_matching_snapshots(self):
+        url = "https://github.com/psf/requests.git"
+        destination = self.storage / "psf" / "requests"
+        git = destination / ".git"
+        git.mkdir(parents=True)
+        self.assertIsNone(self.manager.stored_snapshot(url))
+        (git / "HEAD").write_text("ref: refs/heads/main")
+        config = git / "config"
+        config.write_text('[remote "origin"]\nurl = https://github.com/example/other.git')
+        self.assertIsNone(self.manager.stored_snapshot(url))
+        config.write_text(f'[remote "origin"]\nurl = {url}')
+        self.assertEqual(self.manager.stored_snapshot(url), destination)
+
     def test_existing_destination(self):
         destination = self.storage / "psf" / "requests"
         destination.mkdir(parents=True)

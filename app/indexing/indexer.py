@@ -147,7 +147,12 @@ class RepositoryIndexer:
             existing_repo is not None
             and existing_repo.embedding_model != model_name
         )
-        rebuild = full_rebuild or model_changed
+        # SQLite can outlive an in-memory vector store after a server restart.
+        rebuild = (
+            full_rebuild
+            or model_changed
+            or self._vector_store.count(repo_id) != len(existing_chunks)
+        )
 
         diff = self._compute_diff(
             incoming_by_id=incoming_by_id,

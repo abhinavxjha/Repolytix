@@ -37,7 +37,13 @@ export function LLMSettingsModal({
   const effectiveProvider = providers.find((p) => p.id === effectiveProviderId) || null;
 
   return (
-    <div className="modal-backdrop" onClick={onClose} role="dialog" aria-modal="true" aria-labelledby="llm-modal-title">
+    <div
+      className="modal-backdrop"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="llm-modal-title"
+    >
       <form className="glass-modal" onClick={(e) => e.stopPropagation()} onSubmit={onSave}>
         <div className="modal-head">
           <div>
@@ -57,10 +63,10 @@ export function LLMSettingsModal({
             <strong>{activeLlmLabel}</strong>
             <div className="muted small">
               {hasUserKey
-                ? "Your key overrides the default for RAG Q&A requests only."
+                ? "Your key is used for chat and AI summaries."
                 : defaultConfigured
-                ? "Leave API Key blank to keep using the website's default LLM."
-                : "No server default is configured. Paste your own API key to enable RAG Q&A."}
+                  ? "Leave API Key blank to keep using the website's default LLM."
+                  : "No server default is configured. Paste your own API key to enable RAG Q&A."}
             </div>
           </div>
         </div>
@@ -77,11 +83,7 @@ export function LLMSettingsModal({
               autoComplete="off"
               spellCheck={false}
             />
-            <button
-              type="button"
-              className="subtle-btn"
-              onClick={() => setShowRawKey((v) => !v)}
-            >
+            <button type="button" className="subtle-btn" onClick={() => setShowRawKey((v) => !v)}>
               {showRawKey ? "Hide" : "Show"}
             </button>
           </div>
@@ -100,7 +102,7 @@ export function LLMSettingsModal({
             <select
               className="field-input"
               value={draft.provider}
-              onChange={(e) => onDraftChange((d) => ({ ...d, provider: e.target.value }))}
+              onChange={(e) => onDraftChange((d) => ({ ...d, provider: e.target.value, baseUrl: "", model: "" }))}
             >
               <option value="auto">Auto-detect from key</option>
               {providers.map((p) => (
@@ -124,9 +126,7 @@ export function LLMSettingsModal({
           </label>
         </div>
 
-        {(draft.provider === "openai-compatible" ||
-          draft.provider === "openai" ||
-          Boolean(draft.baseUrl)) && (
+        {(draft.provider === "openai-compatible" || draft.provider === "openai" || Boolean(draft.baseUrl)) && (
           <label className="field-group">
             <span className="field-label">Custom Base URL (HTTPS, optional)</span>
             <input
@@ -140,9 +140,8 @@ export function LLMSettingsModal({
         )}
 
         <p className="muted small privacy-note">
-          Stored only in this browser tab (<code>sessionStorage</code>), sent per chat request,
-          and never persisted or logged on the server. Using <code>sk-...</code> for DeepSeek?
-          Pick DeepSeek explicitly above.
+          This tab keeps your key in <code>sessionStorage</code> and sends it with chat and summary requests. Using{" "}
+          <code>sk-...</code> for DeepSeek? Pick DeepSeek explicitly above.
         </p>
 
         <div className="modal-actions">
@@ -157,4 +156,3 @@ export function LLMSettingsModal({
     </div>
   );
 }
-

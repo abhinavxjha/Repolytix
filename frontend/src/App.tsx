@@ -1,3 +1,6 @@
+import { GlassRail } from "./components/GlassRail";
+import { Overview } from "./components/Overview";
+import { History, SlidersHorizontal, ArrowUpRight, FolderOpen, Shuffle, LoaderCircle } from "lucide-react";
 import React, { useEffect, useMemo, useState } from "react";
 import {
   api,
@@ -15,7 +18,6 @@ import { AmbientBackground } from "./components/AmbientBackground";
 import { CodeExplorerView } from "./components/CodeExplorerView";
 import { DependencyGraphView } from "./components/DependencyGraphView";
 import {
-  ArrowRightIcon,
   BrandGlyph,
   ChatIcon,
   CloseIcon,
@@ -29,7 +31,6 @@ import {
   LinkIcon,
   MoonIcon,
   RefreshIcon,
-  SparkleIcon,
   SunIcon,
   TrashIcon,
 } from "./components/Icons";
@@ -55,16 +56,96 @@ const EMPTY_LLM_SETTINGS: UserLLMSettings = {
 };
 
 const FALLBACK_PROVIDERS: LLMProviderInfo[] = [
-  { id: "gemini", label: "Google Gemini", default_model: "gemini-2.5-flash", key_prefix_hint: "AIza...", supports_custom_base_url: false, free_tier: true, rag_context_tokens: 8000 },
-  { id: "groq", label: "Groq", default_model: "openai/gpt-oss-120b", key_prefix_hint: "gsk_...", supports_custom_base_url: false, free_tier: true, rag_context_tokens: 2200 },
-  { id: "openrouter", label: "OpenRouter", default_model: "openrouter/free", key_prefix_hint: "sk-or-...", supports_custom_base_url: false, free_tier: true, rag_context_tokens: 3000 },
-  { id: "openai", label: "OpenAI", default_model: "gpt-4o-mini", key_prefix_hint: "sk-proj-... / sk-...", supports_custom_base_url: true, free_tier: false, rag_context_tokens: 4500 },
-  { id: "anthropic", label: "Anthropic (Claude)", default_model: "claude-3-5-haiku-latest", key_prefix_hint: "sk-ant-...", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 6000 },
-  { id: "deepseek", label: "DeepSeek", default_model: "deepseek-chat", key_prefix_hint: "sk-...", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 4500 },
-  { id: "mistral", label: "Mistral AI", default_model: "mistral-small-latest", key_prefix_hint: "", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 4000 },
-  { id: "together", label: "Together AI", default_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo", key_prefix_hint: "", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 3500 },
-  { id: "xai", label: "xAI (Grok)", default_model: "grok-2-latest", key_prefix_hint: "xai-...", supports_custom_base_url: false, free_tier: false, rag_context_tokens: 4500 },
-  { id: "openai-compatible", label: "Custom OpenAI-Compatible", default_model: "gpt-4o-mini", key_prefix_hint: "", supports_custom_base_url: true, free_tier: false, rag_context_tokens: 3500 },
+  {
+    id: "gemini",
+    label: "Google Gemini",
+    default_model: "gemini-2.5-flash",
+    key_prefix_hint: "AIza...",
+    supports_custom_base_url: false,
+    free_tier: true,
+    rag_context_tokens: 8000,
+  },
+  {
+    id: "groq",
+    label: "Groq",
+    default_model: "openai/gpt-oss-120b",
+    key_prefix_hint: "gsk_...",
+    supports_custom_base_url: false,
+    free_tier: true,
+    rag_context_tokens: 2200,
+  },
+  {
+    id: "openrouter",
+    label: "OpenRouter",
+    default_model: "openrouter/free",
+    key_prefix_hint: "sk-or-...",
+    supports_custom_base_url: false,
+    free_tier: true,
+    rag_context_tokens: 3000,
+  },
+  {
+    id: "openai",
+    label: "OpenAI",
+    default_model: "gpt-4o-mini",
+    key_prefix_hint: "sk-proj-... / sk-...",
+    supports_custom_base_url: true,
+    free_tier: false,
+    rag_context_tokens: 4500,
+  },
+  {
+    id: "anthropic",
+    label: "Anthropic (Claude)",
+    default_model: "claude-3-5-haiku-latest",
+    key_prefix_hint: "sk-ant-...",
+    supports_custom_base_url: false,
+    free_tier: false,
+    rag_context_tokens: 6000,
+  },
+  {
+    id: "deepseek",
+    label: "DeepSeek",
+    default_model: "deepseek-chat",
+    key_prefix_hint: "sk-...",
+    supports_custom_base_url: false,
+    free_tier: false,
+    rag_context_tokens: 4500,
+  },
+  {
+    id: "mistral",
+    label: "Mistral AI",
+    default_model: "mistral-small-latest",
+    key_prefix_hint: "",
+    supports_custom_base_url: false,
+    free_tier: false,
+    rag_context_tokens: 4000,
+  },
+  {
+    id: "together",
+    label: "Together AI",
+    default_model: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
+    key_prefix_hint: "",
+    supports_custom_base_url: false,
+    free_tier: false,
+    rag_context_tokens: 3500,
+  },
+  {
+    id: "xai",
+    label: "xAI (Grok)",
+    default_model: "grok-2-latest",
+    key_prefix_hint: "xai-...",
+    supports_custom_base_url: false,
+    free_tier: false,
+    rag_context_tokens: 4500,
+  },
+  {
+    id: "openai-compatible",
+    label: "Custom OpenAI-Compatible",
+    default_model: "gpt-4o-mini",
+    key_prefix_hint: "",
+    supports_custom_base_url: true,
+    free_tier: false,
+    rag_context_tokens: 3500,
+  },
 ];
 
 const TAB_ITEMS: Array<{ id: Tab; label: string; icon: JSX.Element }> = [
@@ -73,28 +154,28 @@ const TAB_ITEMS: Array<{ id: Tab; label: string; icon: JSX.Element }> = [
   { id: "graph", label: "Graph", icon: <GraphIcon size={14} /> },
   { id: "relationships", label: "Relationships", icon: <LinkIcon size={14} /> },
   { id: "code", label: "Code", icon: <FileCodeIcon size={14} /> },
-  { id: "chat", label: "RAG Chat", icon: <ChatIcon size={14} /> },
-  { id: "report", label: "PDF Report", icon: <FileDownIcon size={14} /> },
+  { id: "chat", label: "Ask AI", icon: <ChatIcon size={14} /> },
+  { id: "report", label: "Report", icon: <FileDownIcon size={14} /> },
 ];
 
-const INDEXING_STAGES = [
-  "Cloning repository snapshot",
-  "Parsing AST & extracting symbols",
-  "Resolving imports & dependency graph",
-  "Building hybrid search index",
-];
+function useRepositoryBusy(id: string | null) {
+  const [pending, setPending] = useState<Record<string, boolean>>({});
+  return [
+    !!id && !!pending[id],
+    (busy: boolean) => {
+      if (id) setPending((prev) => ({ ...prev, [id]: busy }));
+    },
+  ] as const;
+}
 
 function loadInitialTheme(): Theme {
   try {
     const saved = localStorage.getItem(THEME_STORAGE_KEY);
     if (saved === "light" || saved === "dark") return saved;
-    if (window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) {
-      return "light";
-    }
   } catch {
     // Ignore storage access errors.
   }
-  return "dark";
+  return "light";
 }
 
 function loadSavedLLMSettings(): UserLLMSettings {
@@ -140,25 +221,36 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [addMode, setAddMode] = useState<AddMode>("github");
-  const [repoInput, setRepoInput] = useState("");
+  const [inputs, setInputs] = useState({ github: "", local: "" });
+  const repoInput = inputs[addMode];
+  function setRepoInput(value: string) {
+    setInputs((prev) => ({ ...prev, [addMode]: value }));
+  }
   const [repoName, setRepoName] = useState("");
   const [submitting, setSubmitting] = useState(false);
+  const [restarting, setRestarting] = useRepositoryBusy(selectedId);
   const [showRepoDrawer, setShowRepoDrawer] = useState(false);
 
   const [toast, setToast] = useState<{ kind: "info" | "ok" | "error"; text: string } | null>(null);
-  const [indexingState, setIndexingState] = useState<Record<string, { jobId: string; stage: number }>>({});
+  const [indexingState, setIndexingState] = useState<Record<string, { jobId: string; status: string }>>({});
 
   const [graphByRepo, setGraphByRepo] = useState<Record<string, GraphPayload>>({});
-  const [loadingGraph, setLoadingGraph] = useState(false);
+  const [graphPending, setGraphPending] = useState<Record<string, boolean>>({});
+  const loadingGraph = Boolean(selectedId && graphPending[selectedId]);
 
   const [chatByRepo, setChatByRepo] = useState<Record<string, ChatMessage[]>>({});
   const [question, setQuestion] = useState("");
-  const [asking, setAsking] = useState(false);
+  const [asking, setAsking] = useRepositoryBusy(selectedId);
 
   const [summaryByRepo, setSummaryByRepo] = useState<Record<string, string>>({});
-  const [generatingSummary, setGeneratingSummary] = useState(false);
+  const [generatingSummary, setGeneratingSummary] = useRepositoryBusy(selectedId);
 
   const [relationshipTarget, setRelationshipTarget] = useState<string | null>(null);
+  const [targetLine, setTargetLine] = useState<number>();
+  const [targetChunk, setTargetChunk] = useState<string>();
+  const sessions = React.useRef(new Map<string, string>());
+  const listVersion = React.useRef(0);
+  const watching = React.useRef(new Set<string>());
   const [codePathSeed, setCodePathSeed] = useState("");
 
   useEffect(() => {
@@ -185,18 +277,15 @@ export function App() {
   const activeLlmLabel = hasUserKey
     ? `Your Key · ${activeUserProvider?.id || (llmSettings.baseUrl ? "custom" : "auto")}`
     : defaultConfigured
-    ? `Default · ${defaultProviderLabel || "server"}${defaultModelLabel ? ` (${defaultModelLabel})` : ""}`
-    : "No LLM Key";
+      ? `Default · ${defaultProviderLabel || "server"}${defaultModelLabel ? ` (${defaultModelLabel})` : ""}`
+      : "No LLM Key";
   const llmReady = hasUserKey || defaultConfigured;
 
   const selectedRepo = useMemo(
     () => repos.find((r) => r.repository_id === selectedId) || null,
-    [repos, selectedId]
+    [repos, selectedId],
   );
-  const repoMeta = useMemo(
-    () => (selectedRepo ? parseRepositoryMeta(selectedRepo) : null),
-    [selectedRepo]
-  );
+  const repoMeta = useMemo(() => (selectedRepo ? parseRepositoryMeta(selectedRepo) : null), [selectedRepo]);
   const activeGraph = selectedId ? graphByRepo[selectedId] || null : null;
   const insights = useMemo(() => computeRepoInsights(activeGraph), [activeGraph]);
   const activeMessages = selectedId ? chatByRepo[selectedId] || [] : [];
@@ -233,6 +322,10 @@ export function App() {
       notify("error", "Could not detect provider from that key. Pick a provider manually.");
       return;
     }
+    if (cleaned.baseUrl && !/^https:\/\//i.test(cleaned.baseUrl)) {
+      notify("error", "Custom model endpoints must use HTTPS.");
+      return;
+    }
     setLlmSettings(cleaned);
     saveLLMSettings(cleaned);
     setShowLlmModal(false);
@@ -241,8 +334,8 @@ export function App() {
       cleaned.apiKey
         ? "Using your own LLM API key for RAG Chat (stored only in this tab)."
         : defaultConfigured
-        ? "Switched back to the server default LLM."
-        : "Cleared custom LLM API key."
+          ? "Switched back to the server default LLM."
+          : "Cleared custom LLM API key.",
     );
   }
 
@@ -256,10 +349,7 @@ export function App() {
 
   async function refreshHealth() {
     try {
-      const [h, catalog] = await Promise.all([
-        api.health(),
-        api.getLLMProviders().catch(() => null),
-      ]);
+      const [h, catalog] = await Promise.all([api.health(), api.getLLMProviders().catch(() => null)]);
       setHealth(h);
       if (catalog) setLlmCatalog(catalog);
     } catch {
@@ -268,15 +358,20 @@ export function App() {
   }
 
   async function refreshRepos() {
+    const version = ++listVersion.current;
     try {
       const res = await api.listRepositories();
+      if (version !== listVersion.current) return res.repositories;
       setRepos(res.repositories);
-      if (selectedId && !res.repositories.some((r) => r.repository_id === selectedId)) {
-        const next = res.repositories[0]?.repository_id || null;
-        setSelectedId(next);
-        if (!next && screen === "workspace") setScreen("not_found");
-      } else if (!selectedId && res.repositories.length > 0) {
-        setSelectedId(res.repositories[0].repository_id);
+      setSelectedId((current) =>
+        res.repositories.some((repo) => repo.repository_id === current)
+          ? current
+          : (res.repositories[0]?.repository_id ?? null),
+      );
+      for (const job of res.active_jobs ?? []) {
+        if (res.repositories.some((repo) => repo.repository_id === job.repository_id)) {
+          void pollJobUntilDone(job.job_id, job.repository_id);
+        }
       }
       return res.repositories;
     } catch (err) {
@@ -287,14 +382,14 @@ export function App() {
 
   async function loadGraph(repoId: string, force = false) {
     if (!force && graphByRepo[repoId]) return;
-    setLoadingGraph(true);
+    setGraphPending((prev) => ({ ...prev, [repoId]: true }));
     try {
       const payload = await api.getGraph(repoId);
       setGraphByRepo((prev) => ({ ...prev, [repoId]: payload }));
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Failed to load analysis graph");
     } finally {
-      setLoadingGraph(false);
+      setGraphPending((prev) => ({ ...prev, [repoId]: false }));
     }
   }
 
@@ -310,61 +405,82 @@ export function App() {
   }, [screen, selectedRepo?.repository_id, selectedRepo?.indexed]);
 
   async function pollJobUntilDone(jobId: string, repoId: string) {
-    setIndexingState((prev) => ({ ...prev, [repoId]: { jobId, stage: 1 } }));
-    for (let attempt = 0; attempt < 160; attempt++) {
-      await new Promise((resolve) => setTimeout(resolve, 1200));
-      const stage = Math.min(3, 1 + Math.floor(attempt / 3));
-      setIndexingState((prev) => ({ ...prev, [repoId]: { jobId, stage } }));
-      try {
-        const job = await api.getJob(jobId);
-        if (job.status === "succeeded") {
-          setIndexingState((prev) => {
-            const copy = { ...prev };
-            delete copy[repoId];
-            return copy;
-          });
-          notify("ok", "Repository analyzed and indexed — explore insights below.");
-          await refreshRepos();
-          await loadGraph(repoId, true);
+    if (watching.current.has(jobId)) return;
+    watching.current.add(jobId);
+    const update = (status: string) => setIndexingState((prev) => ({ ...prev, [repoId]: { jobId, status } }));
+    update("queued");
+    let failures = 0;
+    try {
+      for (let attempt = 0; attempt < 160; attempt++) {
+        await new Promise((resolve) => setTimeout(resolve, Math.min(5000, 1000 + attempt * 250)));
+        try {
+          const job = await api.getJob(jobId);
+          failures = 0;
+          if (job.status === "failed") {
+            notify("error", job.error || "Analysis failed. Try re-analyzing this repository.");
+            return;
+          }
+          if (job.status === "succeeded") {
+            setSummaryByRepo((prev) => ({ ...prev, [repoId]: "" }));
+            setGraphByRepo((prev) => {
+              const copy = { ...prev };
+              delete copy[repoId];
+              return copy;
+            });
+            await loadGraph(repoId, true);
+            await refreshRepos();
+            notify("ok", "Analysis complete.");
+            return;
+          }
+          update(job.status);
+        } catch (err) {
+          if (++failures < 3) continue;
+          notify("error", "Lost contact with the indexing job. Open Repositories to reconnect.");
           return;
         }
-        if (job.status === "failed") {
-          setIndexingState((prev) => {
-            const copy = { ...prev };
-            delete copy[repoId];
-            return copy;
-          });
-          notify("error", `Analysis failed: ${job.error || "Unknown error"}`);
-          return;
-        }
-      } catch (err) {
-        notify(
-          "error",
-          err instanceof Error
-            ? err.message
-            : "Connection lost while indexing. The backend may have restarted."
-        );
-        break;
       }
+      notify("error", "Analysis is taking longer than expected. Open Repositories to reconnect.");
+    } finally {
+      watching.current.delete(jobId);
+      setIndexingState((prev) => {
+        if (prev[repoId]?.jobId !== jobId) return prev;
+        const copy = { ...prev };
+        delete copy[repoId];
+        return copy;
+      });
     }
-    setIndexingState((prev) => {
-      const copy = { ...prev };
-      delete copy[repoId];
-      return copy;
-    });
   }
 
   async function handleSubmitRepo(e: React.FormEvent) {
     e.preventDefault();
-    const cleaned = repoInput.trim();
-    if (!cleaned || submitting) return;
+    let cleaned = repoInput.trim();
+    if (submitting) return;
+    if (addMode === "github") {
+      const match = cleaned.match(/^(?:(?:https:\/\/)?github\.com\/|git@github\.com:)?([\w-]+)\/([\w.-]+)\/?$/i);
+      if (!match || /^\.+$/.test(match[2])) {
+        notify("error", "Enter owner/repository or the GitHub URL of the repository root.");
+        return;
+      }
+      cleaned = "https://github.com/" + match[1] + "/" + match[2];
+      const githubId = (url: string) => url.replace(/\.git$/i, "").toLowerCase();
+      const known = repos.find((repo) => repo.source_url && githubId(repo.source_url) === githubId(cleaned));
+      if (known) {
+        setSelectedId(known.repository_id);
+        setShowRepoDrawer(false);
+        setScreen("workspace");
+        setTab("overview");
+        notify("info", "Opened the existing snapshot. Re-analyze to rebuild its index.");
+        return;
+      }
+    } else {
+      cleaned = cleaned.replace(/^"(.+)"$/, "$1");
+      if (!cleaned.trim()) return notify("error", "Enter a folder path on the server.");
+    }
     setSubmitting(true);
     try {
       notify(
         "info",
-        addMode === "github"
-          ? "Validating & cloning repository..."
-          : "Registering local repository..."
+        addMode === "github" ? "Validating & cloning repository..." : "Registering local repository...",
       );
       const res =
         addMode === "github"
@@ -374,13 +490,17 @@ export function App() {
       setRepoInput("");
       setRepoName("");
       setShowRepoDrawer(false);
+      listVersion.current++;
+      setRepos((prev) => [
+        res.repository,
+        ...prev.filter((r) => r.repository_id !== res.repository.repository_id),
+      ]);
       setSelectedId(res.repository.repository_id);
       setRelationshipTarget(null);
       setCodePathSeed("");
       setTab("overview");
       setScreen("workspace");
-      await refreshRepos();
-      await refreshHealth();
+      void refreshHealth();
 
       if (res.job) {
         void pollJobUntilDone(res.job.job_id, res.repository.repository_id);
@@ -396,13 +516,16 @@ export function App() {
   }
 
   async function handleReindex() {
-    if (!selectedRepo || activeIndexing) return;
+    if (!selectedRepo || activeIndexing || restarting) return;
+    setRestarting(true);
     try {
       const job = await api.reindexRepository(selectedRepo.repository_id, true);
       notify("info", "Re-indexing repository...");
       void pollJobUntilDone(job.job_id, selectedRepo.repository_id);
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Failed to start re-indexing");
+    } finally {
+      setRestarting(false);
     }
   }
 
@@ -410,6 +533,7 @@ export function App() {
     if (!window.confirm(`Remove "${repo.name}" from Repolytix?`)) return;
     try {
       await api.deleteRepository(repo.repository_id);
+      sessions.current.delete(repo.repository_id);
       setGraphByRepo((prev) => {
         const copy = { ...prev };
         delete copy[repo.repository_id];
@@ -438,6 +562,11 @@ export function App() {
 
   async function sendQuestion(text: string) {
     if (!selectedId || !text.trim() || asking) return;
+    if (!llmReady) {
+      setQuestion(text);
+      openLlmModal();
+      return;
+    }
     const clean = text.trim();
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -452,7 +581,9 @@ export function App() {
     setAsking(true);
 
     try {
-      const resp = await api.queryRag(selectedId, clean, `web-${selectedId}`, llmSettings);
+      const session = sessions.current.get(selectedId) ?? crypto.randomUUID();
+      sessions.current.set(selectedId, session);
+      const resp = await api.queryRag(selectedId, clean, session, llmSettings);
       const botMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: "assistant",
@@ -480,13 +611,14 @@ export function App() {
 
   async function generateAiSummary() {
     if (!selectedId || generatingSummary) return;
+    if (!llmReady) return openLlmModal();
     setGeneratingSummary(true);
     try {
       const resp = await api.queryRag(
         selectedId,
         "Provide a concise architectural summary covering the repository's purpose, main entry point, key modules, and important dependency patterns.",
-        `summary-${selectedId}`,
-        llmSettings
+        crypto.randomUUID(),
+        llmSettings,
       );
       setSummaryByRepo((prev) => ({ ...prev, [selectedId]: resp.answer }));
       notify("ok", "AI summary generated.");
@@ -502,7 +634,9 @@ export function App() {
     setTab("relationships");
   }
 
-  function jumpToCode(filePath: string) {
+  function jumpToCode(filePath: string, line?: number, chunk?: string) {
+    setTargetLine(line);
+    setTargetChunk(chunk);
     setCodePathSeed(filePath);
     setTab("code");
   }
@@ -510,8 +644,57 @@ export function App() {
   function jumpToRag(prompt: string) {
     setTab("chat");
     setQuestion(prompt);
-    void sendQuestion(prompt);
+    if (llmReady && !asking) void sendQuestion(prompt);
+    else if (!llmReady) openLlmModal();
   }
+
+  useEffect(() => {
+    if (!toast || toast.kind === "error") return;
+    const timer = window.setTimeout(() => setToast(null), 2600);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
+
+  useEffect(() => {
+    setQuestion("");
+    setRelationshipTarget(null);
+    setCodePathSeed("");
+  }, [selectedId]);
+
+  useEffect(() => {
+    if (!showRepoDrawer && !showLlmModal) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const modal = document.querySelector<HTMLElement>(".glass-modal");
+    modal?.querySelector("input")?.focus();
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setShowRepoDrawer(false);
+        setShowLlmModal(false);
+      }
+      if (event.key !== "Tab" || !modal) return;
+      const items = modal.querySelectorAll<HTMLElement>("button:enabled,input:enabled,select:enabled,a[href]");
+      const first = items[0],
+        last = items[items.length - 1];
+      if (document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first)?.focus();
+      }
+    }
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      previous?.focus();
+    };
+  }, [showRepoDrawer, showLlmModal]);
+
+  useEffect(() => {
+    window.scrollTo({ top: 0 });
+  }, [screen, selectedId]);
+  React.useLayoutEffect(() => {
+    const rail = document.querySelector<HTMLElement>(".tab-rail");
+    if (rail && window.scrollY > 0 && rail.getBoundingClientRect().top <= 12) {
+      rail.scrollIntoView({ block: "start" });
+    }
+  }, [tab]);
 
   const themeToggleBtn = (
     <button
@@ -527,6 +710,7 @@ export function App() {
 
   const llmModal = (
     <LLMSettingsModal
+      key={String(showLlmModal)}
       open={showLlmModal}
       draft={llmDraft}
       onDraftChange={setLlmDraft}
@@ -542,7 +726,13 @@ export function App() {
   );
 
   const repoDrawer = showRepoDrawer ? (
-    <div className="modal-backdrop" onClick={() => setShowRepoDrawer(false)}>
+    <div
+      className="modal-backdrop"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Repositories"
+      onClick={() => setShowRepoDrawer(false)}
+    >
       <div className="glass-modal narrow-modal" onClick={(e) => e.stopPropagation()}>
         <div className="modal-head">
           <div>
@@ -579,9 +769,7 @@ export function App() {
           <input
             className="field-input"
             placeholder={
-              addMode === "github"
-                ? "Paste a GitHub repository URL to begin analysis"
-                : "E:\\path\\to\\repository"
+              addMode === "github" ? "Paste a GitHub repository URL to begin analysis" : "E:\\path\\to\\repository"
             }
             value={repoInput}
             onChange={(e) => setRepoInput(e.target.value)}
@@ -634,6 +822,7 @@ export function App() {
                   <button
                     type="button"
                     className="icon-ghost-btn danger-hover"
+                    disabled={!!indexingState[r.repository_id]}
                     onClick={() => void handleDeleteRepo(r)}
                     title={`Remove ${r.name}`}
                     aria-label={`Remove ${r.name}`}
@@ -658,186 +847,122 @@ export function App() {
     </div>
   ) : null;
 
-  const totalTypedEdges = activeGraph?.statistics
-    ? activeGraph.statistics.internal_edges +
-      activeGraph.statistics.external_edges +
-      activeGraph.statistics.stdlib_edges
-    : 0;
-
-  // ============================================================
-  // 1. HERO / LANDING VIEW (Reference-inspired frosted card)
-  // ============================================================
   if (screen === "hero") {
+    const local = addMode === "local";
     return (
-      <div className="hero-page">
-        <AmbientBackground theme={theme} />
-
-        {/* Ultra-minimal floating corner controls (no navbar/sidebar) */}
-        <header className="hero-corners no-print">
-          <div className="status-chip">
-            <span className={`dot-indicator ${health ? "online" : "offline"}`} />
-            <span>{health ? "API Ready" : "API Offline"}</span>
-          </div>
-
-          <div className="hero-corner-actions">
-            <button type="button" className="glass-pill-btn" onClick={openLlmModal}>
-              <KeyIcon size={14} />
-              <span>{hasUserKey ? `LLM: ${activeUserProvider?.id || "custom"}` : defaultConfigured ? "LLM Ready" : "LLM Key"}</span>
+      <div
+        className="landing"
+        onPointerMove={(event) => {
+          if (event.pointerType !== "mouse") return;
+          const x = event.clientX / window.innerWidth - 0.5;
+          const y = event.clientY / window.innerHeight - 0.5;
+          const style = event.currentTarget.style;
+          style.setProperty("--tilt-x", `${-y * 22}deg`);
+          style.setProperty("--tilt-y", `${x * 28}deg`);
+          style.setProperty("--reflection", `${50 + x * 115}%`);
+        }}
+        onPointerLeave={(event) => {
+          for (const name of ["--tilt-x", "--tilt-y", "--reflection"])
+            event.currentTarget.style.removeProperty(name);
+        }}
+      >
+        <AmbientBackground />
+        <header className="tools">
+          <button
+            className="lens"
+            aria-label="Repositories"
+            onClick={() => {
+              setShowRepoDrawer(true);
+              void refreshRepos();
+            }}
+          >
+            <History size={17} /> Repositories {repos.length > 0 && <small>{repos.length}</small>}
+          </button>
+          <div>
+            <button className="lens" aria-label="AI settings" title="AI settings" onClick={openLlmModal}>
+              <SlidersHorizontal size={17} /> <span>AI settings</span>
             </button>
             {themeToggleBtn}
           </div>
         </header>
-
-        <main className="hero-stage">
-          {toastBanner}
-
-          <div className="hero-badge">
-            <BrandGlyph size={18} />
-            <span>Repolytix</span>
-          </div>
-
-          <h1 className="hero-display">Understand Any Repository</h1>
-
-          {/* Signature centered frosted glass card */}
-          <section className="hero-glass-card">
-            <h2 className="hero-card-title">Turn Complex Codebases Into Clear Insights</h2>
-            <p className="hero-card-copy">
-              Submit a GitHub repository to explore its architecture, dependency graph, symbol
-              relationships, grounded RAG answers, and downloadable PDF summaries.
-            </p>
-
-            <form className="hero-input-form" onSubmit={handleSubmitRepo}>
-              <div className="hero-pill-field">
-                <input
-                  type={addMode === "github" ? "url" : "text"}
-                  placeholder={
-                    addMode === "github"
-                      ? "Paste a GitHub repository URL to begin analysis"
-                      : "Enter a local repository path"
-                  }
-                  value={repoInput}
-                  onChange={(e) => setRepoInput(e.target.value)}
-                  aria-label="Repository URL"
-                  required
-                />
-              </div>
-              <button type="submit" className="primary-btn hero-cta" disabled={submitting}>
-                <span>{submitting ? "Analyzing…" : "Analyze Repository"}</span>
-                {!submitting && <ArrowRightIcon size={15} />}
-              </button>
-            </form>
-
-            {addMode === "local" && (
-              <div className="hero-local-extra">
-                <input
-                  className="field-input small"
-                  placeholder="Optional display name"
-                  value={repoName}
-                  onChange={(e) => setRepoName(e.target.value)}
-                />
-              </div>
-            )}
-
-            <div className="hero-card-foot">
-              <button
-                type="button"
-                className="link-btn small"
-                onClick={() => {
-                  setAddMode((m) => (m === "github" ? "local" : "github"));
-                  setRepoInput("");
-                }}
-              >
-                {addMode === "github" ? "Use a local folder path instead" : "Use a GitHub URL instead"}
-              </button>
-              {health && !llmReady && (
-                <button type="button" className="link-btn small warn-link" onClick={openLlmModal}>
-                  Optional: Add your LLM key for RAG Chat
-                </button>
-              )}
+        <main className="intro">
+          <div className="signature">
+            <div className="tilt">
+              <BrandGlyph size={128} />
             </div>
-          </section>
-
-          {/* Minimal floating glass icon dock below the hero card */}
-          <nav className="hero-dock" aria-label="Quick actions">
-            <button
-              type="button"
-              className="dock-btn"
-              onClick={() => setShowRepoDrawer(true)}
-              title="Repositories"
-              aria-label="Open repositories"
-            >
-              <FolderIcon size={16} />
-              {repos.length > 0 && <span className="dock-count">{repos.length}</span>}
+          </div>
+          <h1>Repolytix</h1>
+          <p>Map dependencies, explore code, and ask questions about your repository.</p>
+          <form onSubmit={handleSubmitRepo}>
+            <div className="lens entry">
+              {local ? (
+                <FolderOpen size={23} />
+              ) : (
+                <svg width="25" height="25" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                  <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38v-1.49c-2.23.48-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.73-.5.06-.49.06-.49.8.06 1.22.82 1.22.82.72 1.22 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.7 7.7 0 018 3.84c.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.28.82 2.15 0 3.08-1.87 3.75-3.66 3.95.29.25.54.74.54 1.5v2.2c0 .21.15.46.55.38A8 8 0 008 0Z" />
+                </svg>
+              )}
+              <input
+                key={addMode}
+                aria-label={local ? "Local repository path" : "GitHub repository URL"}
+                placeholder={local ? "Folder path on the server" : "Paste a GitHub repository URL"}
+                autoComplete="off"
+                spellCheck={false}
+                value={repoInput}
+                required
+                disabled={submitting}
+                onChange={(e) => setRepoInput(e.target.value)}
+              />
+              <button disabled={submitting} type="submit">
+                {submitting ? (
+                  <>
+                    Starting <LoaderCircle className="spin" size={18} />
+                  </>
+                ) : (
+                  <>
+                    Analyze <ArrowUpRight size={20} />
+                  </>
+                )}
+              </button>
+            </div>
+            {local && (
+              <input
+                className="field-input optional"
+                aria-label="Display name"
+                placeholder="Display name (optional)"
+                value={repoName}
+                onChange={(e) => setRepoName(e.target.value)}
+              />
+            )}
+          </form>
+          <div className="shortcuts">
+            <button disabled={submitting} onClick={() => setAddMode(local ? "github" : "local")}>
+              {local ? <LinkIcon size={16} /> : <FolderOpen size={16} />}{" "}
+              {local ? "Use GitHub URL" : "Local folder"}
             </button>
-            <button
-              type="button"
-              className="dock-btn"
-              onClick={openLlmModal}
-              title="LLM Provider Settings"
-              aria-label="LLM Provider Settings"
-            >
-              <KeyIcon size={16} />
-            </button>
-            <button
-              type="button"
-              className="dock-btn"
-              onClick={() => {
-                if (selectedRepo) {
-                  setScreen("workspace");
-                  setTab("graph");
-                } else {
-                  setShowRepoDrawer(true);
-                }
-              }}
-              title="Dependency Graph"
-              aria-label="Open dependency graph"
-            >
-              <GraphIcon size={16} />
-            </button>
-            <button
-              type="button"
-              className="dock-btn"
-              onClick={toggleTheme}
-              title="Toggle theme"
-              aria-label="Toggle theme"
-            >
-              {theme === "dark" ? <SunIcon size={16} /> : <MoonIcon size={16} />}
-            </button>
-          </nav>
-
-          {repos.length > 0 && (
-            <button
-              type="button"
-              className="resume-link"
-              onClick={() => {
-                setScreen("workspace");
-                setTab("overview");
-              }}
-            >
-              Continue with <strong>{repoMeta?.name || repos[0].name}</strong>
-              <ArrowRightIcon size={13} />
-            </button>
-          )}
+            {!local && (
+              <>
+                <i />
+                <button
+                  disabled={submitting}
+                  onClick={() => {
+                    setRepoInput("https://github.com/pallets/flask");
+                    document.querySelector<HTMLInputElement>(".entry input")?.focus();
+                  }}
+                >
+                  <Shuffle size={15} /> Try an example
+                </button>
+              </>
+            )}
+          </div>
         </main>
-
-        {/* Subtle giant cropped watermark echoing the reference architecture */}
-        <div className="hero-watermark" aria-hidden="true">
-          Repolytix
-        </div>
-
-        <footer className="hero-footer no-print">
-          <span>Repolytix</span>
-          <span>·</span>
-          <span>Static AST Analysis · Dependency Graphs · Grounded RAG</span>
-        </footer>
-
+        {toastBanner}
         {llmModal}
         {repoDrawer}
       </div>
     );
   }
 
-  // ============================================================
   // 2. REPOSITORY NOT FOUND STATE
   // ============================================================
   if (screen === "not_found" || !selectedRepo) {
@@ -850,17 +975,15 @@ export function App() {
               <BrandGlyph size={22} />
               <span>Repolytix</span>
             </button>
-            <div className="hero-corner-actions">
-              {themeToggleBtn}
-            </div>
+            <div className="hero-corner-actions">{themeToggleBtn}</div>
           </div>
 
           <section className="glass-panel empty-hero-card">
             <div className="hero-badge inline-badge">404 · Not Found</div>
             <h2>Repository not found</h2>
             <p className="muted">
-              The selected repository is unavailable or may have been cleared after a server restart.
-              Submit a GitHub repository URL to analyze it again.
+              The selected repository is unavailable or may have been cleared after a server restart. Submit a
+              GitHub repository URL to analyze it again.
             </p>
             <div className="row-wrap center">
               <button type="button" className="primary-btn compact" onClick={() => setScreen("hero")}>
@@ -872,6 +995,7 @@ export function App() {
             </div>
           </section>
         </main>
+        {toastBanner}
         {llmModal}
         {repoDrawer}
       </div>
@@ -885,6 +1009,7 @@ export function App() {
     <div className="workspace-page">
       <AmbientBackground theme={theme} subtle />
 
+      {toastBanner}
       <div className="centered-shell">
         {/* Minimal single-line floating top strip */}
         <header className="workspace-topbar no-print">
@@ -897,28 +1022,22 @@ export function App() {
             <button
               type="button"
               className="glass-pill-btn"
-              onClick={() => setShowRepoDrawer(true)}
+              aria-label="Repositories"
+              onClick={() => {
+                setShowRepoDrawer(true);
+                void refreshRepos();
+              }}
             >
               <FolderIcon size={14} />
               <span>Repositories ({repos.length})</span>
             </button>
-            <button type="button" className="glass-pill-btn" onClick={openLlmModal}>
+            <button type="button" className="glass-pill-btn" aria-label="AI settings" onClick={openLlmModal}>
               <KeyIcon size={14} />
-              <span>{hasUserKey ? activeUserProvider?.id || "BYOK" : defaultConfigured ? "LLM Ready" : "LLM Key"}</span>
-            </button>
-            <button
-              type="button"
-              className="glass-pill-btn accent-subtle"
-              onClick={() => setTab("report")}
-            >
-              <FileDownIcon size={14} />
-              <span className="hide-mobile">PDF Summary</span>
+              <span>{hasUserKey ? activeUserProvider?.id || "BYOK" : "AI settings"}</span>
             </button>
             {themeToggleBtn}
           </div>
         </header>
-
-        {toastBanner}
 
         {/* Centered repository identity header */}
         <section className="glass-panel repo-banner no-print">
@@ -927,29 +1046,27 @@ export function App() {
               <span className="pill neutral mono">
                 <GitBranchIcon size={12} /> {repoMeta?.branch || "default"}
               </span>
-              <span
-                className={`pill ${
-                  activeIndexing ? "info" : selectedRepo.indexed ? "ok" : "warn"
-                }`}
-              >
-                {activeIndexing
-                  ? "Analyzing…"
-                  : selectedRepo.indexed
-                  ? "Analysis Ready"
-                  : "Pending Index"}
+              <span className={`pill ${activeIndexing ? "info" : selectedRepo.indexed ? "ok" : "warn"}`}>
+                {activeIndexing ? "Analyzing…" : selectedRepo.indexed ? "Analysis Ready" : "Pending Index"}
               </span>
-              <span className="muted small mono">
-                {health?.embedding_backend === "lightweight"
-                  ? "low-memory mode"
-                  : health?.embedding_backend || ""}
-              </span>
+              {selectedRepo.last_indexed_at && (
+                <time className="muted small" dateTime={selectedRepo.last_indexed_at}>
+                  Indexed {new Date(selectedRepo.last_indexed_at).toLocaleString()}
+                </time>
+              )}
             </div>
 
             <h1 className="repo-title">
               {repoMeta?.owner && <span className="repo-owner">{repoMeta.owner} / </span>}
               {repoMeta?.name || selectedRepo.name}
             </h1>
-            <p className="muted mono small break repo-url">{repoMeta?.displayUrl}</p>
+            {selectedRepo.source_url ? (
+              <a className="repo-link" href={repoMeta?.displayUrl} target="_blank" rel="noreferrer">
+                View on GitHub <ArrowUpRight size={14} />
+              </a>
+            ) : (
+              <p className="muted mono small break repo-url">{repoMeta?.displayUrl}</p>
+            )}
           </div>
 
           <div className="repo-banner-actions">
@@ -957,7 +1074,7 @@ export function App() {
               type="button"
               className="subtle-btn"
               onClick={() => void handleReindex()}
-              disabled={Boolean(activeIndexing)}
+              disabled={Boolean(activeIndexing) || restarting}
             >
               <RefreshIcon size={14} />
               <span>Re-analyze</span>
@@ -965,27 +1082,35 @@ export function App() {
             <button
               type="button"
               className="primary-btn compact"
-              onClick={() => setShowRepoDrawer(true)}
+              aria-label="Repositories"
+              onClick={() => {
+                setShowRepoDrawer(true);
+                void refreshRepos();
+              }}
             >
-              New Repo
+              Add repository
             </button>
           </div>
         </section>
 
         {/* Centered floating tab bar */}
-        <nav className="tab-rail no-print" aria-label="Analysis views">
+        <GlassRail current={tab} label="Analysis views">
           {TAB_ITEMS.map((item) => (
             <button
               key={item.id}
               type="button"
               className={`tab-pill ${tab === item.id ? "active" : ""}`}
-              onClick={() => setTab(item.id)}
+              aria-current={tab === item.id ? "page" : undefined}
+              onClick={() => {
+                if (item.id === "code" && tab !== "code") setCodePathSeed("");
+                setTab(item.id);
+              }}
             >
               {item.icon}
               <span>{item.label}</span>
             </button>
           ))}
-        </nav>
+        </GlassRail>
 
         {/* Processing / Indexing state */}
         {activeIndexing ? (
@@ -994,285 +1119,103 @@ export function App() {
               <div className="spinner-ring" />
               <div>
                 <h3>Analyzing {repoMeta?.name || selectedRepo.name}</h3>
-                <p className="muted small">
-                  Repolytix is building structural, symbol, dependency, and search intelligence.
-                </p>
+                <p className="muted small">You can open another repository while this runs.</p>
               </div>
             </div>
-            <div className="stage-list">
-              {INDEXING_STAGES.map((label, idx) => {
-                const state =
-                  idx < activeIndexing.stage
-                    ? "done"
-                    : idx === activeIndexing.stage
-                    ? "active"
-                    : "pending";
-                return (
-                  <div key={label} className={`stage-row ${state}`}>
-                    <span className="stage-dot" />
-                    <span>{label}</span>
-                  </div>
-                );
-              })}
-            </div>
+            <p role="status" className="muted small">
+              {activeIndexing.status === "queued"
+                ? "Waiting for an analysis worker…"
+                : "Indexing files and resolving dependencies…"}
+            </p>
           </section>
         ) : !selectedRepo.indexed ? (
           <section className="glass-panel empty-hero-card">
             <h3>Waiting to index</h3>
             <p className="muted small">
-              This repository hasn&apos;t completed indexing yet. Trigger analysis to unlock structure, graphs, code search, and RAG chat.
+              This repository hasn&apos;t completed indexing yet. Trigger analysis to unlock structure, graphs,
+              code search, and RAG chat.
             </p>
             <button type="button" className="primary-btn compact" onClick={() => void handleReindex()}>
               Analyze Repository
             </button>
           </section>
-        ) : (
-          <main className="tab-content">
-            {tab === "overview" && (
-              <div className="stack-lg">
-                {/* Key KPI cards */}
-                <section className="kpi-grid">
-                  <div className="glass-panel kpi-tile">
-                    <span className="muted small">Files Analyzed</span>
-                    <strong>{activeGraph?.statistics?.analyzed_files ?? insights.fileCount}</strong>
-                    <span className="muted small">{insights.folderCount} folders</span>
-                  </div>
-                  <div className="glass-panel kpi-tile">
-                    <span className="muted small">Internal Modules</span>
-                    <strong>{insights.internalNodes.length}</strong>
-                    <span className="muted small">{selectedRepo.chunk_count} indexed chunks</span>
-                  </div>
-                  <div className="glass-panel kpi-tile">
-                    <span className="muted small">Health Score</span>
-                    <strong
-                      className={
-                        insights.healthLabel === "Healthy"
-                          ? "tone-ok"
-                          : insights.healthLabel === "Moderate"
-                          ? "tone-warn"
-                          : "tone-danger"
-                      }
-                    >
-                      {insights.healthScore}
-                    </strong>
-                    <span className="muted small">{insights.healthLabel}</span>
-                  </div>
-                  <div className="glass-panel kpi-tile">
-                    <span className="muted small">Complexity</span>
-                    <strong>{insights.complexityLabel}</strong>
-                    <span className="muted small">avg fan-out {insights.avgFanOut}</span>
-                  </div>
-                  <div className="glass-panel kpi-tile">
-                    <span className="muted small">Circular Cycles</span>
-                    <strong
-                      className={
-                        (activeGraph?.statistics?.cyclic_components ?? 0) > 0
-                          ? "tone-danger"
-                          : "tone-ok"
-                      }
-                    >
-                      {activeGraph?.statistics?.cyclic_components ?? 0}
-                    </strong>
-                    <span className="muted small">
-                      {activeGraph?.statistics?.self_imports ?? 0} self-imports
-                    </span>
-                  </div>
-                  <div className="glass-panel kpi-tile">
-                    <span className="muted small">Unresolved</span>
-                    <strong
-                      className={
-                        (activeGraph?.statistics?.unresolved_imports ?? 0) > 0
-                          ? "tone-warn"
-                          : "tone-ok"
-                      }
-                    >
-                      {activeGraph?.statistics?.unresolved_imports ?? 0}
-                    </strong>
-                    <span className="muted small">
-                      of {activeGraph?.statistics?.total_import_records ?? 0} imports
-                    </span>
-                  </div>
-                </section>
-
-                {/* AI Summary Card */}
-                <section className="glass-panel stack-sm">
-                  <div className="between-wrap">
-                    <div>
-                      <h3>AI-Generated Summary</h3>
-                      <p className="muted small">
-                        Synthesized strictly from indexed repository code with grounded citations.
-                      </p>
-                    </div>
-                    <button
-                      type="button"
-                      className={activeSummary ? "subtle-btn" : "primary-btn compact"}
-                      onClick={() => void generateAiSummary()}
-                      disabled={generatingSummary || !llmReady}
-                      title={llmReady ? "Generate summary using active LLM" : "Add an LLM key first"}
-                    >
-                      <SparkleIcon size={14} />
-                      <span>
-                        {generatingSummary
-                          ? "Summarizing…"
-                          : activeSummary
-                          ? "Regenerate"
-                          : llmReady
-                          ? "Generate Summary"
-                          : "Add LLM Key"}
-                      </span>
-                    </button>
-                  </div>
-                  {activeSummary ? (
-                    <pre className="chat-text summary-text">{activeSummary}</pre>
-                  ) : !llmReady ? (
-                    <div className="callout-inline">
-                      <span className="muted small">
-                        No LLM key is currently active. Click{" "}
-                        <button type="button" className="link-btn small" onClick={openLlmModal}>
-                          LLM Key
-                        </button>{" "}
-                        to use your own key for AI summaries and RAG Q&amp;A.
-                      </span>
-                    </div>
-                  ) : (
-                    <p className="muted small">
-                      Click <strong>Generate Summary</strong> to produce a grounded architectural overview you can also include in the PDF report.
-                    </p>
-                  )}
-                </section>
-
-                {/* Insights + Language/Dependency Breakdown */}
-                <div className="two-col-grid wide-split">
-                  <section className="glass-panel stack-sm">
-                    <h3>Architectural Insights</h3>
-                    {loadingGraph && !activeGraph ? (
-                      <div className="skeleton-lines">
-                        <div className="skeleton-bar" />
-                        <div className="skeleton-bar short" />
-                        <div className="skeleton-bar" />
-                      </div>
-                    ) : (
-                      <ul className="insight-list">
-                        {insights.insights.map((line, i) => (
-                          <li key={i}>{line}</li>
-                        ))}
-                      </ul>
-                    )}
-
-                    {activeGraph && activeGraph.cyclic_components.length > 0 && (
-                      <div className="stack-xs">
-                        <span className="field-label tone-danger">Circular Dependencies</span>
-                        {activeGraph.cyclic_components.map((cycle, idx) => (
-                          <div key={idx} className="cycle-banner mono small">
-                            {cycle.nodes.join(" ⇄ ")}
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </section>
-
-                  <section className="glass-panel stack-md">
-                    <div>
-                      <h3>Languages &amp; Dependencies</h3>
-                      <p className="muted small">Detected module breakdown across analyzed files.</p>
-                    </div>
-
-                    {insights.languages.length > 0 && (
-                      <div className="stack-xs">
-                        {insights.languages.map((lang) => (
-                          <div key={lang.name} className="meter-row">
-                            <div className="between small">
-                              <span>{lang.name}</span>
-                              <span className="muted mono">
-                                {lang.count} ({lang.pct}%)
-                              </span>
-                            </div>
-                            <div className="meter-track">
-                              <div className="meter-fill" style={{ width: `${lang.pct}%` }} />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-
-                    {activeGraph?.statistics && totalTypedEdges > 0 && (
-                      <div className="stack-xs">
-                        <span className="field-label">Dependency Composition</span>
-                        <div className="stacked-bar">
-                          <div
-                            className="seg-internal"
-                            style={{ width: `${(activeGraph.statistics.internal_edges / totalTypedEdges) * 100}%` }}
-                          />
-                          <div
-                            className="seg-external"
-                            style={{ width: `${(activeGraph.statistics.external_edges / totalTypedEdges) * 100}%` }}
-                          />
-                          <div
-                            className="seg-stdlib"
-                            style={{ width: `${(activeGraph.statistics.stdlib_edges / totalTypedEdges) * 100}%` }}
-                          />
-                        </div>
-                        <div className="legend-bar compact">
-                          <span><i className="legend-dot" style={{ background: "var(--blue)" }} /> Internal ({activeGraph.statistics.internal_edges})</span>
-                          <span><i className="legend-dot" style={{ background: "var(--violet)" }} /> External ({activeGraph.statistics.external_edges})</span>
-                          <span><i className="legend-dot" style={{ background: "var(--success)" }} /> Stdlib ({activeGraph.statistics.stdlib_edges})</span>
-                        </div>
-                      </div>
-                    )}
-                  </section>
-                </div>
-
-                {/* Important files & symbol hotspots */}
-                {insights.hotspots.length > 0 && (
-                  <section className="glass-panel stack-sm">
-                    <div className="between-wrap">
-                      <h3>Important Files &amp; Architectural Hotspots</h3>
-                      <button type="button" className="link-btn small" onClick={() => setTab("graph")}>
-                        Open Graph →
-                      </button>
-                    </div>
-                    <div className="hotspot-grid">
-                      {insights.hotspots.slice(0, 6).map((h) => (
-                        <button
-                          key={h.nodeId}
-                          type="button"
-                          className="hotspot-card"
-                          onClick={() => jumpToRelationships(h.nodeId)}
-                        >
-                          <div className="between">
-                            <span className="mono break hotspot-name">{h.nodeId}</span>
-                            {h.inCycle && <span className="pill danger">cycle</span>}
-                          </div>
-                          <span className="muted small mono">
-                            {h.incoming} incoming · {h.outgoing} outgoing
-                          </span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-
-                {/* Quick entry cards */}
-                <section className="quick-three">
-                  <button type="button" className="glass-panel quick-tile" onClick={() => setTab("structure")}>
-                    <FolderIcon size={18} />
-                    <strong>Structure Explorer</strong>
-                    <span className="muted small">Browse folders, modules, and import activity.</span>
-                  </button>
-                  <button type="button" className="glass-panel quick-tile" onClick={() => setTab("chat")}>
-                    <ChatIcon size={18} />
-                    <strong>Grounded RAG Chat</strong>
-                    <span className="muted small">Ask questions backed by exact file:line citations.</span>
-                  </button>
-                  <button type="button" className="glass-panel quick-tile" onClick={() => setTab("report")}>
-                    <FileDownIcon size={18} />
-                    <strong>PDF Summary Report</strong>
-                    <span className="muted small">Download a polished summary as PDF or Markdown.</span>
-                  </button>
-                </section>
-              </div>
+        ) : activeGraph && !insights.internalNodes.length && tab !== "code" && tab !== "chat" ? (
+          <section className="glass-panel empty-hero-card">
+            <h3>No Python modules found</h3>
+            <p className="muted">
+              Dependency analysis currently covers Python modules.{" "}
+              {selectedRepo.chunk_count
+                ? "Use Code to search other indexed files."
+                : "Choose a repository with supported source files."}
+            </p>
+            <button
+              className="subtle-btn"
+              onClick={() => (selectedRepo.chunk_count ? setTab("code") : setScreen("hero"))}
+            >
+              {selectedRepo.chunk_count ? "Search code" : "Choose repository"}
+            </button>
+          </section>
+        ) : !activeGraph && tab !== "code" && tab !== "chat" ? (
+          <section className="glass-panel empty-hero-card">
+            {loadingGraph ? (
+              "Loading analysis…"
+            ) : (
+              <>
+                <h3>Analysis unavailable</h3>
+                <button className="subtle-btn" onClick={() => void loadGraph(selectedRepo.repository_id, true)}>
+                  Retry
+                </button>
+              </>
             )}
-
+          </section>
+        ) : (
+          <main key={selectedId + tab} className="tab-content">
+            {tab !== "overview" && (
+              <header className="view-intro no-print">
+                <h2>
+                  {
+                    {
+                      structure: "File tree",
+                      graph: "Dependency graph",
+                      relationships: "Module relationships",
+                      code: "Code search",
+                      chat: "Ask about the code",
+                      report: "Repository report",
+                    }[tab]
+                  }
+                </h2>
+                <p>
+                  {
+                    {
+                      structure: "Select a file to inspect imports or read its code.",
+                      graph:
+                        "Drag nodes to arrange them. Click a module to trace its imports and dependents. Drag open space to pan, scroll or pinch to zoom.",
+                      relationships: "Choose a module to explore its definitions, imports and dependents.",
+                      code: "Search by name or concept. Narrow results by path or symbol type.",
+                      chat: "Follow the citations in each answer to check the source.",
+                      report: "Review the results, then export Markdown or save a PDF through print preview.",
+                    }[tab]
+                  }
+                </p>
+              </header>
+            )}
+            {tab === "overview" && activeGraph && (
+              <Overview
+                graph={activeGraph}
+                info={insights}
+                chunks={selectedRepo.chunk_count}
+                open={(view) => {
+                  if (view === "code") setCodePathSeed("");
+                  setTab(view);
+                }}
+                inspect={jumpToRelationships}
+                code={jumpToCode}
+                summary={activeSummary}
+                generate={() => void generateAiSummary()}
+                busy={generatingSummary}
+                ready={llmReady}
+              />
+            )}
             {tab === "structure" &&
               (loadingGraph && !activeGraph ? (
                 <div className="glass-panel empty-inline tall">Loading repository structure…</div>
@@ -1292,10 +1235,7 @@ export function App() {
               ) : !activeGraph ? (
                 <div className="glass-panel empty-inline tall">No dependency graph available yet.</div>
               ) : (
-                <DependencyGraphView
-                  data={activeGraph}
-                  onInspectRelationships={jumpToRelationships}
-                />
+                <DependencyGraphView data={activeGraph} onInspectRelationships={jumpToRelationships} />
               ))}
 
             {tab === "relationships" &&
@@ -1317,6 +1257,8 @@ export function App() {
               <CodeExplorerView
                 repoId={selectedRepo.repository_id}
                 initialPathPrefix={codePathSeed}
+                targetLine={targetLine}
+                targetChunk={targetChunk}
                 onNotify={notify}
                 onAskRag={jumpToRag}
               />
@@ -1332,9 +1274,10 @@ export function App() {
                 activeLlmLabel={activeLlmLabel}
                 onQuestionChange={setQuestion}
                 onSend={(t) => void sendQuestion(t)}
-                onClear={() =>
-                  setChatByRepo((prev) => ({ ...prev, [selectedRepo.repository_id]: [] }))
-                }
+                onClear={() => {
+                  sessions.current.delete(selectedRepo.repository_id);
+                  setChatByRepo((prev) => ({ ...prev, [selectedRepo.repository_id]: [] }));
+                }}
                 onOpenLlmSettings={openLlmModal}
                 onOpenCitation={jumpToCode}
               />

@@ -6,28 +6,18 @@ interface Props {
   repoId: string;
   data: GraphPayload;
   initialNodeId: string | null;
-  onOpenCode: (filePath: string) => void;
+  onOpenCode: (filePath: string, line?: number, chunk?: string) => void;
   onAskRag: (prompt: string) => void;
 }
 
-export function RelationshipsView({
-  repoId,
-  data,
-  initialNodeId,
-  onOpenCode,
-  onAskRag,
-}: Props) {
+export function RelationshipsView({ repoId, data, initialNodeId, onOpenCode, onAskRag }: Props) {
   const internalNodes = useMemo(
-    () =>
-      data.graph.nodes
-        .filter((n) => n.is_internal)
-        .sort((a, b) => a.node_id.localeCompare(b.node_id)),
-    [data.graph.nodes]
+    () => data.graph.nodes.filter((n) => n.is_internal).sort((a, b) => a.node_id.localeCompare(b.node_id)),
+    [data.graph.nodes],
   );
 
-  const [selectedId, setSelectedId] = useState<string | null>(
-    initialNodeId || internalNodes[0]?.node_id || null
-  );
+  const [selectedId, setSelectedId] = useState<string | null>(initialNodeId || internalNodes[0]?.node_id || null);
+  const [symbolError, setSymbolError] = useState("");
   const [filter, setFilter] = useState("");
   const [symbols, setSymbols] = useState<RetrievalHit[]>([]);
   const [loadingSymbols, setLoadingSymbols] = useState(false);
@@ -39,29 +29,26 @@ export function RelationshipsView({
 
   const selectedNode = useMemo(
     () => internalNodes.find((n) => n.node_id === selectedId) || null,
-    [internalNodes, selectedId]
+    [internalNodes, selectedId],
   );
 
   useEffect(() => {
+    setSymbolError("");
+    setSymbols([]);
     if (!selectedNode?.file_path) {
+      setLoadingSymbols(false);
       setSymbols([]);
       return;
     }
     let cancelled = false;
     setLoadingSymbols(true);
     api
-      .search(repoId, selectedNode.name, {
-        mode: "keyword",
-        filePathPrefix: selectedNode.file_path,
-        topK: 20,
+      .fileChunks(repoId, selectedNode.file_path)
+      .then(({ hits }) => {
+        if (!cancelled) setSymbols(hits.filter((hit) => ["class", "method", "function"].includes(hit.kind)));
       })
-      .then((res) => {
-        if (!cancelled) {
-          setSymbols(res.hits.filter((h) => h.file_path === selectedNode.file_path));
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setSymbols([]);
+      .catch((error) => {
+        if (!cancelled) setSymbolError(error.message);
       })
       .finally(() => {
         if (!cancelled) setLoadingSymbols(false);
@@ -75,19 +62,17 @@ export function RelationshipsView({
     const q = filter.trim().toLowerCase();
     if (!q) return internalNodes;
     return internalNodes.filter(
-      (n) =>
-        n.node_id.toLowerCase().includes(q) ||
-        (n.file_path || "").toLowerCase().includes(q)
+      (n) => n.node_id.toLowerCase().includes(q) || (n.file_path || "").toLowerCase().includes(q),
     );
   }, [internalNodes, filter]);
 
   const outgoingEdges = useMemo(
     () => (selectedId ? data.graph.edges.filter((e) => e.source_id === selectedId) : []),
-    [data.graph.edges, selectedId]
+    [data.graph.edges, selectedId],
   );
   const incomingEdges = useMemo(
     () => (selectedId ? data.graph.edges.filter((e) => e.target_id === selectedId) : []),
-    [data.graph.edges, selectedId]
+    [data.graph.edges, selectedId],
   );
 
   return (
@@ -97,7 +82,7 @@ export function RelationshipsView({
           <div className="search-inline grow">
             <SearchIcon size={14} />
             <input
-              placeholder="Select module..."
+              placeholder="Filter by module or file…"
               value={filter}
               onChange={(e) => setFilter(e.target.value)}
             />
@@ -117,9 +102,7 @@ export function RelationshipsView({
                 onClick={() => setSelectedId(mod.node_id)}
               >
                 <span className="mono break">{mod.node_id}</span>
-                {mod.file_path && (
-                  <span className="muted small mono break">{mod.file_path}</span>
-                )}
+                {mod.file_path && <span className="muted small mono break">{mod.file_path}</span>}
               </button>
             ))
           )}
@@ -134,21 +117,15 @@ export function RelationshipsView({
           </div>
         ) : (
           <>
-            <div className="glass-panel between-wrap">
+            <div className="glass-panel between-wrap" key={selectedNode.node_id}>
               <div>
                 <span className="field-label">Selected Module</span>
                 <h3 className="mono break">{selectedNode.node_id}</h3>
-                {selectedNode.file_path && (
-                  <p className="muted mono small break">{selectedNode.file_path}</p>
-                )}
+                {selectedNode.file_path && <p className="muted mono small break">{selectedNode.file_path}</p>}
               </div>
               <div className="row-wrap">
                 {selectedNode.file_path && (
-                  <button
-                    type="button"
-                    className="subtle-btn"
-                    onClick={() => onOpenCode(selectedNode.file_path!)}
-                  >
+                  <button type="button" className="subtle-btn" onClick={() => onOpenCode(selectedNode.file_path!)}>
                     View Code
                   </button>
                 )}
@@ -157,25 +134,25 @@ export function RelationshipsView({
                   className="primary-btn compact"
                   onClick={() =>
                     onAskRag(
-                      `Explain the responsibilities, key classes/functions, and dependencies of ${selectedNode.file_path || selectedNode.node_id}.`
+                      `Explain the responsibilities, key classes/functions, and dependencies of ${selectedNode.file_path || selectedNode.node_id}.`,
                     )
                   }
                 >
-                  Explain with RAG
+                  Explain with AI
                 </button>
               </div>
             </div>
 
             <div className="glass-panel stack-sm">
               <div className="between">
-                <h4>Defined Symbols ({symbols.length})</h4>
+                <h4>Definitions ({symbols.length})</h4>
                 {loadingSymbols && <span className="muted small">Scanning indexed chunks…</span>}
               </div>
               {symbols.length === 0 ? (
                 <p className="muted small">
                   {loadingSymbols
                     ? "Loading indexed functions, classes, and methods..."
-                    : "No indexed symbol chunks matched this file path."}
+                    : symbolError || "No indexed functions, classes or methods in this file."}
                 </p>
               ) : (
                 <div className="symbol-grid">
@@ -184,7 +161,7 @@ export function RelationshipsView({
                       key={sym.chunk_id}
                       type="button"
                       className="symbol-card"
-                      onClick={() => onOpenCode(sym.file_path)}
+                      onClick={() => onOpenCode(sym.file_path, sym.start_line, sym.chunk_id)}
                     >
                       <div className="between">
                         <span className="pill info">{sym.kind}</span>
@@ -192,9 +169,7 @@ export function RelationshipsView({
                           L{sym.start_line}–{sym.end_line}
                         </span>
                       </div>
-                      <strong className="mono break">
-                        {sym.qualified_name || sym.file_path}
-                      </strong>
+                      <strong className="mono break">{sym.qualified_name || sym.file_path}</strong>
                     </button>
                   ))}
                 </div>
@@ -211,22 +186,25 @@ export function RelationshipsView({
                     {outgoingEdges.map((edge, idx) => (
                       <div key={`o-${edge.target_id}-${idx}`} className="rel-edge-card">
                         <div className="between-wrap">
-                          <button
-                            type="button"
-                            className="link-btn mono break"
-                            onClick={() => {
-                              if (internalNodes.some((n) => n.node_id === edge.target_id)) {
+                          {edge.dependency_kind === "internal" ? (
+                            <button
+                              type="button"
+                              className="link-btn mono break"
+                              onClick={() => {
+                                setFilter("");
                                 setSelectedId(edge.target_id);
-                              }
-                            }}
-                          >
-                            <ArrowRightIcon size={13} /> {edge.target_id}
-                          </button>
+                              }}
+                            >
+                              <ArrowRightIcon size={13} /> {edge.target_id}
+                            </button>
+                          ) : (
+                            <span className="mono break">{edge.target_id}</span>
+                          )}
                           <span className="pill neutral">{edge.dependency_kind}</span>
                         </div>
                         {edge.imports && edge.imports.length > 0 && (
                           <div className="mono small muted rel-stmts">
-                            {edge.imports.slice(0, 3).map((imp, i) => (
+                            {edge.imports.map((imp, i) => (
                               <div key={i}>
                                 L{imp.start_line}: {imp.statement}
                               </div>
@@ -251,13 +229,14 @@ export function RelationshipsView({
                           <button
                             type="button"
                             className="link-btn mono break"
-                            onClick={() => setSelectedId(edge.source_id)}
+                            onClick={() => {
+                              setFilter("");
+                              setSelectedId(edge.source_id);
+                            }}
                           >
                             ← {edge.source_id}
                           </button>
-                          {edge.source_file && (
-                            <span className="muted mono small">{edge.source_file}</span>
-                          )}
+                          {edge.source_file && <span className="muted mono small">{edge.source_file}</span>}
                         </div>
                       </div>
                     ))}
@@ -271,4 +250,3 @@ export function RelationshipsView({
     </div>
   );
 }
-

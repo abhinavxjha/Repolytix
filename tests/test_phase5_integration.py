@@ -139,6 +139,21 @@ def test_full_phase1_to_phase5_incremental_indexing_and_search(tmp_path: Path):
         assert rebuilt.statistics.embedded_chunks == 2
 
 
+def test_reindex_restores_missing_vectors_after_restart(tmp_path: Path):
+    repo = tmp_path / "repo"
+    create_file(repo, "example.py", "def welcome():\n    return 'hello'\n")
+    service = EmbeddingService(SpyHashingEmbedder(), EmbeddingConfig(model_name="hash-v1"))
+    db = tmp_path / "index.db"
+    with SQLiteMetadataStore(db) as metadata:
+        RepositoryIndexer(service, InMemoryVectorStore(), metadata).index_repository(repo)
+    with SQLiteMetadataStore(db) as metadata:
+        indexer = RepositoryIndexer(service, InMemoryVectorStore(), metadata)
+        result = indexer.index_repository(repo)
+        assert result.statistics.full_rebuild
+        assert indexer.search(result.repository_id, "welcome")[0].metadata["file_path"] == "example.py"
+        assert indexer.index_repository(repo).statistics.embedded_chunks == 0
+
+
 def test_repository_isolation_and_deletions(tmp_path: Path):
     repo_a = tmp_path / "repo_a"
     repo_b = tmp_path / "repo_b"

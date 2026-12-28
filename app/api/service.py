@@ -158,7 +158,9 @@ class RepolytixBackendService:
         """Validate and clone a public GitHub URL, optionally queuing indexing."""
         try:
             normalized = self._repo_manager.validate_url(url)
-            cloned_path = self._repo_manager.clone(normalized)
+            cloned_path = self._repo_manager.stored_snapshot(normalized)
+            if cloned_path is None:
+                cloned_path = self._repo_manager.clone(normalized)
         except RepositoryError as exc:
             raise BadRequestError(str(exc)) from exc
 
@@ -238,9 +240,9 @@ class RepolytixBackendService:
             self._retrieval_engine.delete_repository(record.repository_id)
             self._rag_history.clear_repository(record.repository_id)
 
-        with self._lock:
-            self._repositories.pop(record.repository_id, None)
-            self._dependency_results.pop(record.repository_id, None)
+            with self._lock:
+                self._repositories.pop(record.repository_id, None)
+                self._dependency_results.pop(record.repository_id, None)
 
     # --------------------------------------------------------
     # Indexing & Background Jobs
@@ -279,6 +281,9 @@ class RepolytixBackendService:
         )
 
         with self._index_lock:
+            # A background analysis can finish after deletion or re-registration.
+            if self.get_repository(repository_id).created_at != record.created_at:
+                raise ConflictError("Repository registration changed during indexing.")
             idx_result = self._indexer.index_chunking_result(
                 repository_id=record.repository_id,
                 chunking_result=chunk_result,
@@ -291,20 +296,20 @@ class RepolytixBackendService:
                 dependency_graph=dep_result.graph,
             )
 
-        with self._lock:
-            self._dependency_results[record.repository_id] = dep_result
-            self._repositories[record.repository_id] = RepositoryRecord(
-                repository_id=record.repository_id,
-                tenant_id=record.tenant_id,
-                name=record.name,
-                source_url=record.source_url,
-                local_path=record.local_path,
-                created_at=record.created_at,
-                indexed=True,
-                chunk_count=idx_result.statistics.total_indexed_chunks,
-                module_count=len(dep_result.module_discovery.modules),
-                last_indexed_at=idx_result.indexed_at,
-            )
+            with self._lock:
+                self._dependency_results[record.repository_id] = dep_result
+                self._repositories[record.repository_id] = RepositoryRecord(
+                    repository_id=record.repository_id,
+                    tenant_id=record.tenant_id,
+                    name=record.name,
+                    source_url=record.source_url,
+                    local_path=record.local_path,
+                    created_at=record.created_at,
+                    indexed=True,
+                    chunk_count=idx_result.statistics.total_indexed_chunks,
+                    module_count=len(dep_result.module_discovery.modules),
+                    last_indexed_at=idx_result.indexed_at,
+                )
 
         return {
             "indexing": idx_result.to_dict(),
@@ -356,12 +361,29 @@ class RepolytixBackendService:
                 for c in dep_result.cyclic_components
             ],
             "self_imports": list(dep_result.self_imports),
+            "unresolved_imports": [
+                {
+                    "source_file": item.source_file,
+                    "start_line": item.start_line,
+                    "statement": item.statement,
+                    "reason": item.reason,
+                }
+                for item in dep_result.unresolved_imports
+            ],
             "statistics": (
                 asdict(dep_result.statistics)
                 if dep_result.statistics is not None
                 else None
             ),
         }
+
+    def file_chunks(self, repository_id: str, file_path: str) -> dict[str, Any]:
+        with self._index_lock:
+            record = self.get_repository(repository_id)
+            if not record.indexed:
+                raise BadRequestError("Index the repository before opening files.")
+            hits = self._retrieval_engine.file_hits(repository_id, file_path)
+            return {"hits": [hit.to_dict() for hit in hits]}
 
     def search(
         self,

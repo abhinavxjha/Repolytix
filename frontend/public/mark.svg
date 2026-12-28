@@ -1,0 +1,24 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 144 144">
+ <defs>
+  <linearGradient id="titanium" x1="0" y1="0" x2=".85" y2="1">
+    <stop stop-color="#08090f"/><stop offset=".23" stop-color="#444951"/><stop offset=".4" stop-color="#0b0e15"/><stop offset=".54" stop-color="#252933"/><stop offset=".66" stop-color="#666e7d"/><stop offset=".78" stop-color="#292e38"/><stop offset="1" stop-color="#070912"/>
+  </linearGradient>
+  <linearGradient id="bevel" x2=".12" y2="1">
+    <stop stop-color="#fff"/><stop offset=".3" stop-color="#aeb4be"/><stop offset=".55" stop-color="#353944"/><stop offset=".72" stop-color="#eceff5"/><stop offset="1" stop-color="#080910"/>
+  </linearGradient>
+  <radialGradient id="blue" cx=".35" cy=".2" r=".8">
+    <stop stop-color="#99d7ff"/><stop offset=".37" stop-color="#5383ff"/><stop offset=".8" stop-color="#174ae9"/><stop offset="1" stop-color="#102a98"/>
+  </radialGradient>
+  <g id="branch" stroke-linejoin="round" stroke-linecap="round" fill="none">
+    <path d="M30 112V45Q30 24 51 24H83A24 24 0 0 1 83 72H62M63 72C91 72 87 115 115 115"/>
+    <circle cx="30" cy="113" r="12"/><circle cx="62" cy="72" r="9"/><circle cx="115" cy="115" r="11"/>
+  </g>
+ </defs>
+ <use href="#branch" stroke="#080b12" stroke-width="19" y="3"/>
+ <use href="#branch" stroke="url(#bevel)" stroke-width="21"/>
+ <use href="#branch" stroke="url(#titanium)" stroke-width="18"/>
+ <circle cx="30" cy="113" r="10" fill="#e4e8f1" stroke="url(#bevel)" stroke-width="3"/>
+ <circle cx="62" cy="72" r="8" fill="#e4e8f1" stroke="url(#bevel)" stroke-width="3"/>
+ <circle cx="115" cy="115" r="15" fill="url(#blue)" stroke="url(#bevel)" stroke-width="2"/>
+ <circle cx="115" cy="115" r="5" fill="#fff"/>
+</svg>
