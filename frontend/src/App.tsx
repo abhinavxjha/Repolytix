@@ -1305,6 +1305,7 @@ export function App() {
 
             {tab === "chat" && (
               <RagChatView
+                nodes={insights.internalNodes}
                 repoName={repoMeta?.name || selectedRepo.name}
                 messages={activeMessages}
                 question={question}
@@ -1324,6 +1325,7 @@ export function App() {
 
             {tab === "report" && (
               <ReportSummaryView
+                onOpenCitation={jumpToCode}
                 repo={selectedRepo}
                 graph={activeGraph}
                 insights={insights}

@@ -1,3 +1,4 @@
+import { AnswerMarkdown } from "./AnswerMarkdown";
 import {
   ArrowUpRight,
   Files,
@@ -197,7 +198,7 @@ export function Overview({ graph, info, chunks, open, inspect, code, summary, ge
             {busy ? "Reading code…" : summary ? "Regenerate" : ready ? "Generate summary" : "Connect AI"}
           </button>
         </div>
-        {summary && <pre className="chat-text summary-text">{summary}</pre>}
+        {summary && <AnswerMarkdown text={summary} nodes={info.internalNodes} onOpen={code} />}
       </section>
       <section className="glass-panel">
         <h2>Analysis scope</h2>

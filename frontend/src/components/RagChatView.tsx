@@ -1,5 +1,6 @@
+import { AnswerMarkdown } from "./AnswerMarkdown";
 import React, { useEffect, useRef } from "react";
-import { RAGResponse } from "../api";
+import { GraphNode, RAGResponse } from "../api";
 import { ArrowRightIcon, KeyIcon, SparkleIcon } from "./Icons";
 
 export interface ChatMessage {
@@ -18,6 +19,7 @@ const STARTER_PROMPTS = [
 
 interface Props {
   repoName: string;
+  nodes: GraphNode[];
   messages: ChatMessage[];
   question: string;
   asking: boolean;
@@ -32,6 +34,7 @@ interface Props {
 
 export function RagChatView({
   repoName,
+  nodes,
   messages,
   question,
   asking,
@@ -121,7 +124,11 @@ export function RagChatView({
                   </div>
                 )}
 
-                <pre className="chat-text">{m.content}</pre>
+                {m.role === "assistant" ? (
+                  <AnswerMarkdown text={m.content} nodes={nodes} onOpen={onOpenCitation} />
+                ) : (
+                  <pre className="chat-text">{m.content}</pre>
+                )}
 
                 {m.response?.grounding && m.response.grounding.citations?.length > 0 && (
                   <div className="citation-list">
