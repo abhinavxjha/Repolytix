@@ -9,6 +9,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+local = ["fastapi>=0.110", "uvicorn>=0.29"]
 dev = [
     "pytest>=9.2.0",
 ]

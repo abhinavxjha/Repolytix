@@ -1,5 +1,6 @@
 # Virtual environment
 .venv/
+*.egg-info/
 
 # Environment variables and secrets
 .env
