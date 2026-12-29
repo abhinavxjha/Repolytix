@@ -125,6 +125,17 @@ def create_fastapi_app(
             raise BadRequestError("Request body must be a JSON object.")
         return payload
 
+    def _flag(payload, key, default):
+        value = payload.get(key, default)
+        if not isinstance(value, bool):
+            raise BadRequestError(f"{key} must be true or false.")
+        return value
+
+    def _strings(payload, *keys):
+        for key in keys:
+            if payload.get(key) is not None and not isinstance(payload[key], str):
+                raise BadRequestError(f"{key} must be a string.")
+
     def _check_rate_limit(request: Request) -> None:
         client_host = request.client.host if request.client else None
         service.enforce_rate_limit(client_id=client_host)
@@ -143,11 +154,15 @@ def create_fastapi_app(
         payload = await _read_json(request)
         url = payload.get("url")
         local_path = payload.get("local_path")
-        auto_index = bool(payload.get("auto_index", True))
+        _strings(payload, "url", "local_path", "name")
+        if url and local_path:
+            raise BadRequestError("Provide only one repository URL or folder.")
+        auto_index = _flag(payload, "auto_index", True)
 
         if url:
             repo, job = await to_thread(
-                service.register_github_repository, url, auto_index=auto_index
+                service.register_github_repository, url, auto_index=auto_index,
+                local=getattr(app.state, "desktop", False),
             )
         elif local_path:
             repo, job = service.register_local_repository(
@@ -202,7 +217,7 @@ def create_fastapi_app(
         full_rebuild = False
         if body:
             payload = await _read_json(request)
-            full_rebuild = bool(payload.get("full_rebuild", False))
+            full_rebuild = _flag(payload, "full_rebuild", False)
         job = service.start_indexing(repository_id, full_rebuild=full_rebuild)
         return job.to_dict()
 
@@ -225,28 +240,34 @@ def create_fastapi_app(
     async def search_repository(repository_id: str, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         payload = await _read_json(request)
+        _strings(payload, "query", "mode", "fusion_method", "file_path_prefix")
+        top_k = payload.get("top_k", 10)
+        if type(top_k) is not int or top_k < 1:
+            raise BadRequestError("top_k must be a positive integer.")
+        kinds = payload.get("kinds", [])
+        if not isinstance(kinds, list) or any(not isinstance(k, str) for k in kinds):
+            raise BadRequestError("kinds must be a list of strings.")
         return await to_thread(
             service.search,
             repository_id,
-            query=str(payload.get("query", "")),
+            query=payload.get("query") or "",
             mode=str(payload.get("mode", "hybrid")),
             fusion_method=str(payload.get("fusion_method", "rrf")),
-            top_k=int(payload.get("top_k", 10)),
+            top_k=top_k,
             file_path_prefix=payload.get("file_path_prefix"),
-            kinds=tuple(payload.get("kinds") or ()),
-            enable_dependency_expansion=bool(
-                payload.get("enable_dependency_expansion", True)
-            ),
+            kinds=tuple(kinds),
+            enable_dependency_expansion=_flag(payload, "enable_dependency_expansion", True),
         )
 
     @app.post("/api/v1/repositories/{repository_id}/query", tags=["rag"])
     async def query_repository(repository_id: str, request: Request) -> dict[str, Any]:
         _check_rate_limit(request)
         payload = await _read_json(request)
+        _strings(payload, "question", "session_id")
         return await to_thread(
             service.query_rag,
             repository_id,
-            question=str(payload.get("question", "")),
+            question=payload.get("question") or "",
             session_id=payload.get("session_id"),
             llm_api_key=request.headers.get("x-llm-api-key"),
             llm_provider=request.headers.get("x-llm-provider"),

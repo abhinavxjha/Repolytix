@@ -154,13 +154,14 @@ class RepolytixBackendService:
         url: str,
         *,
         auto_index: bool = True,
+        local: bool = False,
     ) -> tuple[RepositoryRecord, JobRecord | None]:
-        """Validate and clone a public GitHub URL, optionally queuing indexing."""
+        """Validate and clone a GitHub URL, optionally queuing indexing."""
         try:
             normalized = self._repo_manager.validate_url(url)
             cloned_path = self._repo_manager.stored_snapshot(normalized)
             if cloned_path is None:
-                cloned_path = self._repo_manager.clone(normalized)
+                cloned_path = self._repo_manager.clone(normalized, local=local)
         except RepositoryError as exc:
             raise BadRequestError(str(exc)) from exc
 
@@ -182,8 +183,8 @@ class RepolytixBackendService:
         """Register an existing local directory for analysis and querying."""
         try:
             resolved = Path(repository_path).expanduser().resolve(strict=True)
-        except (OSError, RuntimeError, TypeError) as exc:
-            raise BadRequestError(f"Invalid repository path: {exc}") from exc
+        except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            raise BadRequestError("Folder unavailable. Check the path on the computer running Repolytix.") from exc
 
         if not resolved.is_dir():
             raise BadRequestError("Repository path must be a directory.")

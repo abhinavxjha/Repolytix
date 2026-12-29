@@ -317,6 +317,11 @@ def test_live_fastapi_routes_with_test_client(tmp_path: Path):
             content="{not valid json",
         )
         assert bad_json.status_code == 400
+        for invalid in ({"local_path": 12}, {"url": "x", "local_path": "y"},
+                        {"url": "x", "auto_index": "false"}):
+            assert client.post("/api/v1/repositories", json=invalid).status_code == 400
+        for invalid in ({"top_k": "abc"}, {"kinds": 7}, {"query": ["bad"]}):
+            assert client.post("/api/v1/repositories/x/search", json=invalid).status_code == 400
         submit = client.post(
             "/api/v1/repositories",
             json={"local_path": str(sample_repo), "auto_index": True},

@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
 
+from app.analysis.scripts import script_language, script_symbols
 from app.analysis.models import (
     DependencyAnalysisResult,
     DependencyKind,
@@ -98,7 +99,7 @@ class SemanticCodeChunker:
         report: RepositoryReport,
         dependency_result: DependencyAnalysisResult | None = None,
     ) -> ChunkingResult:
-        """Chunk all supported Python files from an existing RepositoryReport."""
+        """Chunk all supported source files from an existing RepositoryReport."""
         try:
             repo_root = Path(report.root).expanduser().resolve(strict=True)
         except (OSError, RuntimeError, TypeError) as exc:
@@ -125,7 +126,8 @@ class SemanticCodeChunker:
             rel_path = source_file.path.replace("\\", "/")
             suffix = Path(rel_path).suffix.lower()
 
-            if source_file.language != "Python" and suffix not in _PYTHON_EXTENSIONS:
+            language = script_language(rel_path) or "python"
+            if language == "python" and source_file.language != "Python" and suffix not in _PYTHON_EXTENSIONS:
                 skipped_files.append(rel_path)
                 continue
 
@@ -137,11 +139,12 @@ class SemanticCodeChunker:
             source_bytes = self._read_repository_file(repo_root, rel_path)
 
             try:
-                parse_result = self._parser.parse(source_bytes, "python")
+                parse_result = self._parser.parse(source_bytes, language)
             except ParserError as exc:
                 raise ChunkingError(f"Failed to parse '{rel_path}': {exc}") from exc
 
-            extraction = self._symbol_extractor.extract(parse_result)
+            extraction = (self._symbol_extractor.extract(parse_result) if language == "python"
+                          else script_symbols(parse_result))
             module_name, internal_deps, external_deps = dep_context.get(
                 rel_path,
                 (None, (), ()),
@@ -150,7 +153,7 @@ class SemanticCodeChunker:
             file_chunks = self.chunk_file(
                 file_path=rel_path,
                 source=source_bytes,
-                language="python",
+                language=language,
                 parse_result=parse_result,
                 extraction=extraction,
                 module_name=module_name,

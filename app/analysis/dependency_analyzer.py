@@ -26,6 +26,7 @@ from app.analysis.models import (
     ResolvedImport,
     UnresolvedImport,
 )
+from app.analysis.scripts import add_scripts, resolve_script, script_language, script_symbols
 from app.analysis.module_discovery import PythonModuleDiscovery
 from app.ingestion.inspector import (
     RepositoryInspectionError,
@@ -145,6 +146,19 @@ class DependencyAnalyzer:
             )
             analyzed_files.append(rel_path)
             file_resolutions.append(file_resolution)
+
+        scripts = {sf.path for sf in report.source_files if script_language(sf.path)}
+        if scripts:
+            discovery = add_scripts(discovery, sorted(scripts))
+            for path in sorted(scripts):
+                source = self._read_repository_file(repo_root, path)
+                try:
+                    parsed = self._parser.parse(source, script_language(path))
+                except ParserError as exc:
+                    raise DependencyAnalysisError(f"Failed to parse '{path}': {exc}") from exc
+                file_resolutions.append(resolve_script(path, parsed, scripts))
+                total_symbols += len(script_symbols(parsed).symbols)
+                analyzed_files.append(path)
 
         return self.analyze_from_results(
             discovery=discovery,
@@ -347,7 +361,7 @@ class DependencyAnalyzer:
                 name=mod.module_name,
                 file_path=mod.file_path,
                 dependency_kind=DependencyKind.INTERNAL,
-                language="python",
+                language=script_language(mod.file_path or "") or "python",
                 is_internal=True,
                 metadata=(
                     ("module_kind", mod.kind.value),
@@ -365,7 +379,7 @@ class DependencyAnalyzer:
                         name=rel_path,
                         file_path=rel_path,
                         dependency_kind=DependencyKind.INTERNAL,
-                        language="python",
+                        language=script_language(rel_path) or "python",
                         is_internal=True,
                         metadata=(("unindexed", "true"),),
                     ),
@@ -402,7 +416,7 @@ class DependencyAnalyzer:
                     name=imp.source_module,
                     file_path=imp.source_file,
                     dependency_kind=DependencyKind.INTERNAL,
-                    language="python",
+                    language=script_language(imp.source_file) or "python",
                     is_internal=True,
                 )
 
@@ -437,7 +451,7 @@ class DependencyAnalyzer:
                     resolution_status=status,
                     imports=ordered_imports,
                     is_self_import=(source_id == target_id),
-                    language="python",
+                    language=script_language(first.source_file) or "python",
                 )
             )
             adjacency_sets.setdefault(source_id, set()).add(target_id)
@@ -501,7 +515,7 @@ class DependencyAnalyzer:
                 name=imp.target_module,
                 file_path=None,
                 dependency_kind=imp.dependency_kind,
-                language="python",
+                language=script_language(imp.source_file) or "python",
                 is_internal=False,
                 metadata=metadata,
             )

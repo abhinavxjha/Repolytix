@@ -99,8 +99,8 @@ def test_full_phase1_to_phase4_pipeline_integration(tmp_path: Path):
     )
     chunk_result = chunker.chunk_from_report(report, dependency_result=dep_result)
 
-    # Non-Python source file & companion stub are skipped; stub-only .pyi is chunked.
-    assert "web/app.js" in chunk_result.skipped_files
+    # JavaScript and standalone stubs are indexed. Skip companion stubs.
+    assert chunk_result.chunks_for_file("web/app.js")[0].language == "javascript"
     assert "app/service.pyi" in chunk_result.skipped_files
     assert chunk_result.chunks_for_file("app/service.pyi") == ()
     assert len(chunk_result.chunks_for_file("app/types_only.pyi")) == 1
@@ -225,3 +225,26 @@ def test_non_utf8_python_file_chunks_without_crashing(tmp_path: Path):
     assert len(fn_chunks) == 1
     assert "return 'ok'" in fn_chunks[0].content
 
+
+
+def test_script_imports_and_searchable_components(tmp_path):
+    create_file(tmp_path, "src/App.tsx", """
+        import React from 'react'
+        import { title } from './lib'
+        import './styles.css'
+        // import 'ignored'
+        export const App = () => <main>{title}</main>
+    """)
+    create_file(tmp_path, "src/lib/index.ts", "export { title } from '../name.js'")
+    create_file(tmp_path, "src/name.ts", "export const title = 'Hello'")
+    create_file(tmp_path, "main.cjs", "require('./src/App'); import('./missing')")
+    result = DependencyAnalyzer().analyze(tmp_path)
+    assert result.graph.adjacency["src/App.tsx"] == ("react", "src/lib/index.ts")
+    assert result.graph.adjacency["src/lib/index.ts"] == ("src/name.ts",)
+    assert result.graph.adjacency["main.cjs"] == ("src/App.tsx",)
+    assert len(result.unresolved_imports) == 1
+    chunks = SemanticCodeChunker().chunk_repository(tmp_path, dependency_result=result)
+    component = next(c for c in chunks.chunks if c.symbol_name == "App")
+    assert component.language == "tsx"
+    assert component.internal_dependencies == ("src/lib/index.ts",)
+    assert component.external_dependencies == ("react",)

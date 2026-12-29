@@ -234,7 +234,22 @@ async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
     const body = await res.json().catch(() => null);
     const detail = body?.detail;
     if (Array.isArray(detail)) throw new Error(detail.map((item) => item.msg).join(" · "));
-    if (typeof detail === "string") throw new Error(detail);
+    if (typeof detail === "string") {
+      // Older hosted APIs can return raw Git diagnostics during a rolling update.
+      if (
+        /terminal prompts disabled|could not read username|repository not found|authentication failed/i.test(
+          detail,
+        ) &&
+        path === "/api/v1/repositories"
+      ) {
+        throw new Error(
+          "GitHub could not grant public access. Check the URL. For private repositories, use Repolytix on your signed-in computer.",
+        );
+      }
+      if (/^Cloning into/i.test(detail))
+        throw new Error("Git could not clone this repository. Check the URL and retry.");
+      throw new Error(detail);
+    }
     throw new Error(
       res.status === 429
         ? "Too many requests. Try again in a minute."
@@ -243,7 +258,11 @@ async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
           : `Request failed (${res.status})`,
     );
   }
-  return res.json() as Promise<T>;
+  try {
+    return (await res.json()) as T;
+  } catch {
+    throw new Error("The API returned an unreadable response. Check the server URL and retry.");
+  }
 }
 
 export const api = {
@@ -392,6 +411,9 @@ export interface RepoInsights {
 }
 
 function inferLanguage(node: GraphNode): string {
+  if (node.language === "tsx" || node.language === "typescript") return "TypeScript";
+  if (node.language === "javascript") return "JavaScript";
+  if (node.language === "python") return "Python";
   if (node.language) return node.language;
   const p = node.file_path?.toLowerCase() || "";
   if (p.endsWith(".py") || p.endsWith(".pyi") || p.endsWith(".pyw")) return "Python";

@@ -72,7 +72,7 @@ class RepositoryManager:
 
         owner, repository = parts
 
-        if repository.endswith(".git"):
+        if repository.lower().endswith(".git"):
             repository = repository[:-4]
 
         name_pattern = r"[A-Za-z0-9_.-]+"
@@ -105,9 +105,31 @@ class RepositoryManager:
         except (OSError, UnicodeError, configparser.Error, RuntimeError):
             return None
 
-    def clone(self, url: str) -> Path:
-        """Clone a public GitHub repository safely into local storage."""
+    @staticmethod
+    def _clone_error(stderr: str, local: bool) -> str:
+        # Git diagnostics can contain server paths, URLs and credentials.
+        error = stderr.lower()
+        if any(key in error for key in ("429", "rate limit", "too many requests")):
+            return "GitHub is limiting requests. Wait a few minutes and retry."
+        if any(key in error for key in (
+            "could not read username", "terminal prompts disabled", "authentication failed",
+            "repository not found", "401", "403", "404", "access denied", "user interactivity",
+        )):
+            if local:
+                return ("GitHub could not grant access. Check the URL and your Git sign-in, "
+                        "or use Local folder with a checkout on this computer.")
+            return ("GitHub could not grant public access. Check the URL. "
+                    "For private repositories, use Repolytix on your signed-in computer.")
+        if "no space left" in error or "disk full" in error:
+            return "Repository storage is full. Free disk space and retry."
+        if "certificate" in error:
+            return "Git could not verify GitHub's certificate. Check the server network and certificates."
+        if any(key in error for key in ("resolve host", "timed out", "connect", "early eof", "rpc failed", "502", "503", "504")):
+            return "The server lost its connection to GitHub. Please retry in a moment."
+        return "Git could not clone this repository. Check the URL or analyze a local checkout."
 
+    def clone(self, url: str, *, local: bool = False) -> Path:
+        """Only the loopback desktop app may use the signed-in user's Git helper."""
         normalized_url = self.validate_url(url)
 
         repository_path = normalized_url.removeprefix(
@@ -120,27 +142,24 @@ class RepositoryManager:
 
         if destination.exists():
             raise RepositoryError(
-                f"Repository already exists: {destination}"
+                "A checkout already exists. Check Repositories or use Local folder."
             )
 
         parent_created = not destination.parent.exists()
-        destination.parent.mkdir(parents=True, exist_ok=True)
-
-        staging_path = Path(
-            tempfile.mkdtemp(
-                prefix=".repolytix-",
-                dir=self.storage_path,
-            )
-        )
-
-        temporary_repository = staging_path / "repository"
+        staging_path = None
         clone_succeeded = False
-
         try:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            if destination.parent.resolve() != destination.parent:
+                raise RepositoryError("Invalid repository storage directory.")
+            staging_path = Path(tempfile.mkdtemp(prefix=".repolytix-", dir=self.storage_path))
+            temporary_repository = staging_path / "repository"
             command = [
                 "git",
                 "-c", "protocol.allow=never",
                 "-c", "protocol.https.allow=always",
+                *([] if local else ["-c", "credential.helper="]),
+                "-c", "http.version=HTTP/1.1",
                 "clone",
                 "--depth", "1",
                 "--single-branch",
@@ -154,9 +173,14 @@ class RepositoryManager:
             environment = os.environ.copy()
             environment["GIT_TERMINAL_PROMPT"] = "0"
 
+            environment["GCM_INTERACTIVE"] = "Never"
+            environment.pop("GIT_ASKPASS", None)
+            environment.pop("SSH_ASKPASS", None)
             result = subprocess.run(
                 command,
+                stdin=subprocess.DEVNULL,
                 capture_output=True,
+                errors="replace",
                 text=True,
                 timeout=self.clone_timeout,
                 check=False,
@@ -164,8 +188,7 @@ class RepositoryManager:
             )
 
             if result.returncode != 0:
-                error = result.stderr.strip() or "Git clone failed."
-                raise RepositoryError(error)
+                raise RepositoryError(self._clone_error(result.stderr or "", local))
 
             if not temporary_repository.is_dir():
                 raise RepositoryError(
@@ -177,7 +200,7 @@ class RepositoryManager:
                 os.rename(temporary_repository, destination)
             except FileExistsError as exc:
                 raise RepositoryError(
-                    f"Repository already exists: {destination}"
+                    "A checkout already exists. Check Repositories or use Local folder."
                 ) from exc
 
             clone_succeeded = True
@@ -197,11 +220,12 @@ class RepositoryManager:
 
         except OSError as exc:
             raise RepositoryError(
-                f"Repository operation failed: {exc}"
+                "Cannot write the repository. Check storage space and permissions."
             ) from exc
 
         finally:
-            shutil.rmtree(staging_path, ignore_errors=True)
+            if staging_path is not None:
+                shutil.rmtree(staging_path, ignore_errors=True)
             if parent_created and not clone_succeeded:
                 try:
                     destination.parent.rmdir()

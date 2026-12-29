@@ -221,9 +221,17 @@ export function App() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const [addMode, setAddMode] = useState<AddMode>("github");
-  const [inputs, setInputs] = useState({ github: "", local: "" });
+  const desktopUrl = "http://localhost:5173";
+  const [inputs, setInputs] = useState(() => {
+    // A hosted import can prefill a local form. Never submit from a link.
+    const match = window.location.hash.match(/^#import=([\w-]+\/[\w.-]+)$/);
+    return { github: match?.[1] ?? "", local: "" };
+  });
+  const [localImport, setLocalImport] = useState("");
   const repoInput = inputs[addMode];
   function setRepoInput(value: string) {
+    setLocalImport("");
+    setToast((prev) => (prev?.kind === "error" ? null : prev));
     setInputs((prev) => ({ ...prev, [addMode]: value }));
   }
   const [repoName, setRepoName] = useState("");
@@ -428,8 +436,15 @@ export function App() {
               return copy;
             });
             await loadGraph(repoId, true);
-            await refreshRepos();
-            notify("ok", "Analysis complete.");
+            const updated = (await refreshRepos()).find((r) => r.repository_id === repoId);
+            if (updated) {
+              if (updated.chunk_count) notify("ok", "Analysis complete.");
+              else
+                notify(
+                  "info",
+                  "No searchable code found. Choose a project with Python, JavaScript or TypeScript files.",
+                );
+            }
             return;
           }
           update(job.status);
@@ -455,6 +470,7 @@ export function App() {
     e.preventDefault();
     let cleaned = repoInput.trim();
     if (submitting) return;
+    setLocalImport("");
     if (addMode === "github") {
       const match = cleaned.match(/^(?:(?:https:\/\/)?github\.com\/|git@github\.com:)?([\w-]+)\/([\w.-]+)\/?$/i);
       if (!match || /^\.+$/.test(match[2])) {
@@ -462,22 +478,26 @@ export function App() {
         return;
       }
       cleaned = "https://github.com/" + match[1] + "/" + match[2];
-      const githubId = (url: string) => url.replace(/\.git$/i, "").toLowerCase();
-      const known = repos.find((repo) => repo.source_url && githubId(repo.source_url) === githubId(cleaned));
-      if (known) {
-        setSelectedId(known.repository_id);
-        setShowRepoDrawer(false);
-        setScreen("workspace");
-        setTab("overview");
-        notify("info", "Opened the existing snapshot. Re-analyze to rebuild its index.");
-        return;
-      }
     } else {
       cleaned = cleaned.replace(/^"(.+)"$/, "$1");
       if (!cleaned.trim()) return notify("error", "Enter a folder path on the server.");
     }
     setSubmitting(true);
     try {
+      if (addMode === "github") {
+        const githubId = (url: string) => url.replace(/\.git$/i, "").toLowerCase();
+        const matches = (repo: RepositoryRecord) =>
+          repo.source_url && githubId(repo.source_url) === githubId(cleaned);
+        const known = repos.some(matches) && (await refreshRepos()).find(matches);
+        if (known) {
+          setSelectedId(known.repository_id);
+          setShowRepoDrawer(false);
+          setScreen("workspace");
+          setTab("overview");
+          notify("info", "Opened the existing snapshot. Re-analyze to rebuild its index.");
+          return;
+        }
+      }
       notify(
         "info",
         addMode === "github" ? "Validating & cloning repository..." : "Registering local repository...",
@@ -509,6 +529,13 @@ export function App() {
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Repository submission failed";
+      if (
+        addMode === "github" &&
+        msg.includes("public access") &&
+        !["localhost", "127.0.0.1"].includes(window.location.hostname)
+      ) {
+        setLocalImport(cleaned.slice("https://github.com/".length));
+      }
       notify("error", msg);
     } finally {
       setSubmitting(false);
@@ -840,7 +867,19 @@ export function App() {
 
   const toastBanner = toast ? (
     <div className={`toast-bar ${toast.kind} no-print`} role="status">
-      <span>{toast.text}</span>
+      <span>
+        {toast.text}{" "}
+        {localImport && toast.text.includes("public access") && (
+          <a
+            href={desktopUrl + "/#import=" + localImport}
+            target="_blank"
+            rel="noreferrer"
+            style={{ pointerEvents: "auto", color: "inherit", textDecoration: "underline" }}
+          >
+            Open local app
+          </a>
+        )}
+      </span>
       <button type="button" className="icon-ghost-btn" onClick={() => setToast(null)} aria-label="Dismiss">
         <CloseIcon size={14} />
       </button>
@@ -1141,9 +1180,9 @@ export function App() {
           </section>
         ) : activeGraph && !insights.internalNodes.length && tab !== "code" && tab !== "chat" ? (
           <section className="glass-panel empty-hero-card">
-            <h3>No Python modules found</h3>
+            <h3>No supported modules found</h3>
             <p className="muted">
-              Dependency analysis currently covers Python modules.{" "}
+              Dependency analysis supports Python, JavaScript, and TypeScript, including JSX and TSX.{" "}
               {selectedRepo.chunk_count
                 ? "Use Code to search other indexed files."
                 : "Choose a repository with supported source files."}

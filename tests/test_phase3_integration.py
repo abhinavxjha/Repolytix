@@ -141,10 +141,10 @@ def test_full_pipeline_from_github_url_to_dependency_graph(tmp_path: Path):
         report = inspector.inspect(cloned_path)
         result = analyzer.analyze_from_report(report)
 
-    # Non-Python source files are visible in RepositoryReport but excluded from Python analysis.
+    # Analyze JavaScript alongside Python, skipping markup.
     assert "JavaScript" in report.languages
     assert "HTML" in report.languages
-    assert "frontend/index.js" not in result.analyzed_files
+    assert "frontend/index.js" in result.analyzed_files
     assert "frontend/page.html" not in result.analyzed_files
 
     # Companion .pyi stub is skipped; stub-only .pyi module is analyzed.
@@ -154,7 +154,7 @@ def test_full_pipeline_from_github_url_to_dependency_graph(tmp_path: Path):
 
     # Single-pass guarantee: each analyzed Python file is parsed and extracted exactly once.
     assert parse_spy.call_count == len(result.analyzed_files)
-    assert extract_spy.call_count == len(result.analyzed_files)
+    assert extract_spy.call_count == sum(path.endswith((".py", ".pyi")) for path in result.analyzed_files)
 
     # Verify external distribution separation (PIL -> pillow).
     pil_imports = [r for r in result.resolved_imports if r.target_module == "PIL"]

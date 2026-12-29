@@ -116,6 +116,21 @@ class TestRepositoryManager(unittest.TestCase):
         config.write_text(f'[remote "origin"]\nurl = {url}')
         self.assertEqual(self.manager.stored_snapshot(url), destination)
 
+    @patch("app.ingestion.repository.subprocess.run")
+    def test_access_failure_is_safe_and_credentials_are_desktop_only(self, run):
+        run.return_value.returncode = 128
+        run.return_value.stderr = "Cloning into '/data/secret'... could not read Username: terminal prompts disabled"
+        for local in (False, True):
+            with self.assertRaises(RepositoryError) as failure:
+                self.manager.clone("https://github.com/example/private", local=local)
+            message = str(failure.exception)
+            self.assertIn("Local folder" if local else "private repositories", message)
+            self.assertNotIn("/data", message)
+            self.assertNotIn("terminal", message)
+            self.assertEqual("credential.helper=" in run.call_args.args[0], not local)
+            self.assertEqual(run.call_args.kwargs["env"]["GCM_INTERACTIVE"], "Never")
+            self.assertEqual(list(self.storage.iterdir()), [])
+
     def test_existing_destination(self):
         destination = self.storage / "psf" / "requests"
         destination.mkdir(parents=True)
