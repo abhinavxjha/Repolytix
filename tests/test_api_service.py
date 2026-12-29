@@ -473,3 +473,60 @@ def test_graph_includes_navigable_import_diagnostics(tmp_path: Path):
     finally:
         service.shutdown()
         metadata.close()
+
+
+def test_repository_inventory_search_redaction_and_reindex(tmp_path):
+    service, store = _build_service(tmp_path)
+    root = tmp_path / "mixed"
+    root.mkdir()
+    files = {
+        "Cargo.toml": '[package]\nname="demo"\n[dependencies]\nserde="1"\n',
+        "src/main.rs": "mod utils;\nuse std::env;\nfn main() {utils::go();}\n",
+        "src/utils.rs": "pub fn go() {}\n",
+        "README.md": "# An unusual zeromarker\n",
+        ".github/workflows/test.yml": "name: build\n",
+        "unknown.myformat": "hello ü 🌎\n",
+        "data.bin": "abc\x00def",
+        ".env.local": "SECRET=superprivate",
+        "private.pem": "sensitive",
+        "credentials.json": '{"a":"private"}',
+        "test.json": '{"token":"superprivate","name":"demo"}',
+        "notebook.ipynb": json.dumps({"cells": [{"source": ["print(8)"], "outputs": ["private"]}]}),
+        "invalid.ipynb": "{",
+        "big.txt": "x" * (2 * 1024 * 1024 + 1),
+        "node_modules/pkg/index.js": "alert(1)",
+    }
+    for path, content in files.items():
+        target = root / path
+        target.parent.mkdir(exist_ok=True, parents=True)
+        target.write_text(content, encoding="utf8")
+    try:
+        repo, _ = service.register_local_repository(root, auto_index=False)
+        key = repo.repository_id
+        service.index_repository_sync(key)
+        result = service.get_dependency_graph(key)
+        scope = result["coverage"]
+        assert scope["primary_language"] == "Rust"
+        assert scope["manifests"][0]["packages"] == ["serde"]
+        assert "src/utils.rs" in result["graph"]["adjacency"]["src/main.rs"]
+        rows = {f["path"]: f for f in scope["files"]}
+        assert "node_modules/pkg/index.js" not in rows
+        assert rows[".github/workflows/test.yml"]["indexed"]
+        assert rows["unknown.myformat"]["indexed"]
+        assert rows["test.json"]["redacted"]
+        for path in ("big.txt", "invalid.ipynb", ".env.local", "credentials.json", "private.pem", "data.bin"):
+            assert rows[path]["reason"]
+            assert not service.file_chunks(key, path)["hits"]
+        assert "superprivate" not in str(service.file_chunks(key, "test.json"))
+        assert service.file_chunks(key, "notebook.ipynb")["hits"][0]["content"] == "print(8)"
+        assert service.search(key, "zeromarker", mode="keyword")["hits"][0]["file_path"] == "README.md"
+        response = service.query_rag(key, "Provide an architectural summary")
+        assert "README.md" in str(response["context"])
+        assert "src/main.rs" in str(response["context"])
+        assert service.index_repository_sync(key)["indexing"]["statistics"]["embedded_chunks"] == 0
+        (root / "README.md").unlink()
+        service.index_repository_sync(key)
+        assert not service.file_chunks(key, "README.md")["hits"]
+    finally:
+        service.shutdown()
+        store.close()

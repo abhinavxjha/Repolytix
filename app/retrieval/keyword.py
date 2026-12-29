@@ -290,8 +290,14 @@ class BM25KeywordIndex:
             return
 
         state = self._repos.setdefault(repository_id, _RepoBM25State())
+        # Share common identifiers and weights within this batch only.
+        terms = {}
+        values = {}
         for chunk in chunks:
-            state.add_or_replace(self._build_document(chunk))
+            doc = self._build_document(chunk)
+            doc.term_weights = {terms.setdefault(t, t): values.setdefault(w, w)
+                                for t, w in doc.term_weights.items()}
+            state.add_or_replace(doc)
 
     def remove_ids(
         self,

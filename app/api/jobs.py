@@ -33,7 +33,8 @@ class BackgroundJobManager:
         tenant_id: str,
         repository_id: str,
         job_type: str,
-        task: Callable[[], dict],
+        task: Callable[..., dict],
+        with_progress: bool = False,
     ) -> JobRecord:
         job_id = uuid.uuid4().hex
         now = _utc_now()
@@ -53,7 +54,10 @@ class BackgroundJobManager:
         def runner() -> None:
             self._update(job_id, status=JobStatus.RUNNING)
             try:
-                output = task()
+                def report(stage: str):
+                    self._update(job_id, status=JobStatus.RUNNING, progress=stage)
+
+                output = task(report) if with_progress else task()
                 self._update(
                     job_id,
                     status=JobStatus.SUCCEEDED,
@@ -109,6 +113,7 @@ class BackgroundJobManager:
         job_id: str,
         *,
         status: JobStatus,
+        progress: str | None = None,
         result: dict | None = None,
         error: str | None = None,
     ) -> None:
@@ -126,5 +131,6 @@ class BackgroundJobManager:
                 updated_at=_utc_now(),
                 error=error,
                 result=result,
+                progress=progress,
             )
 

@@ -1,0 +1,146 @@
+.cycle-explorer {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+  padding-bottom: 12px;
+}
+.cycle-explorer > p,
+.loop-head span,
+.loop-path span {
+  color: var(--text-muted);
+}
+.cycle-explorer > p {
+  margin: 0 0 12px;
+}
+.loop-card {
+  background: var(--glass-hover);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 15px;
+}
+.loop-head,
+.loop-toggle,
+.loop-line {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+.loop-head {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+.loop-head span,
+.loop-path span,
+.loop-line {
+  font-size: 12px;
+}
+.loop-caption {
+  margin: 12px 0 6px;
+  font-weight: 550;
+}
+.loop-path {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: 300px;
+  overflow: auto;
+}
+.loop-path li {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 16px minmax(0, 1fr) auto;
+  gap: 9px;
+  padding: 3px 0;
+}
+.loop-path li > svg,
+.loop-path li:last-child button,
+.loop-card .loop-line,
+.loop-card .loop-toggle {
+  color: var(--blue);
+}
+.loop-card button {
+  background: none;
+  border: 0;
+  padding: 6px 0;
+  cursor: pointer;
+  text-align: left;
+  color: inherit;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+.loop-card button.mono {
+  font-size: 13px;
+}
+.loop-card button:hover {
+  text-decoration: underline;
+}
+.loop-card button:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+.loop-card .loop-toggle {
+  margin-top: 10px;
+  width: 100%;
+  justify-content: space-between;
+  border-top: 1px solid var(--border);
+  padding: 12px 0 0;
+  font-weight: 550;
+}
+.loop-toggle[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+.loop-picker {
+  max-height: 260px;
+  overflow: auto;
+  margin-top: 10px;
+}
+.loop-picker button {
+  display: block;
+  width: 100%;
+  min-height: 36px;
+}
+.loop-picker button[aria-pressed="true"] {
+  color: var(--blue);
+}
+.loop-picker input,
+.cycle-select select {
+  width: 100%;
+  min-width: 0;
+  margin: 4px 0 10px;
+  border-radius: 12px;
+  background: var(--glass-hover);
+  border: 1px solid var(--border);
+  color: inherit;
+  padding: 10px;
+}
+.loop-print {
+  display: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .loop-picker,
+  .loop-path {
+    animation: fade 0.25s both;
+  }
+  .loop-toggle svg {
+    transition: transform 0.2s;
+  }
+}
+@media print {
+  .loop-print {
+    display: block;
+  }
+  .loop-path {
+    max-height: none;
+    overflow: visible;
+  }
+  .loop-path li,
+  .loop-print p {
+    break-inside: avoid;
+  }
+  .loop-card button {
+    color: inherit !important;
+  }
+}

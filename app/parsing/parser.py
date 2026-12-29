@@ -403,7 +403,7 @@ class ParserService:
         syntax_issues = self._collect_syntax_issues(
             root_node,
             source_bytes,
-        )
+        ) if root_node.has_error else ()
 
         return ParseResult(
             language=normalized_language,

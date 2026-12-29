@@ -1,8 +1,10 @@
+import { CycleExplorer } from "./CycleExplorer";
 import { AnswerMarkdown } from "./AnswerMarkdown";
 import { buildMarkdownReport, GraphPayload, parseRepositoryMeta, RepoInsights, RepositoryRecord } from "../api";
 import { FileDownIcon, SparkleIcon } from "./Icons";
 
 interface Props {
+  inspect: (id: string) => void;
   repo: RepositoryRecord;
   graph: GraphPayload | null;
   insights: RepoInsights;
@@ -16,6 +18,7 @@ interface Props {
 
 export function ReportSummaryView({
   repo,
+  inspect,
   graph,
   insights,
   aiSummary,
@@ -83,10 +86,14 @@ export function ReportSummaryView({
           </div>
           <div className="report-score-box">
             <span className="muted small">Health Score</span>
-            <strong>{insights.healthScore}/100</strong>
+            <strong>{insights.healthScore === null ? "N/A" : insights.healthScore + "/100"}</strong>
             <span
               className={`pill ${
-                insights.healthLabel === "Healthy" ? "ok" : insights.healthLabel === "Moderate" ? "warn" : "danger"
+                insights.healthLabel === "Healthy"
+                  ? "ok"
+                  : insights.healthScore === null || insights.healthLabel === "Moderate"
+                    ? "warn"
+                    : "danger"
               }`}
             >
               {insights.healthLabel}
@@ -96,7 +103,7 @@ export function ReportSummaryView({
 
         <section className="report-kpi-grid">
           <div>
-            <span className="muted small">Files Analyzed</span>
+            <span className="muted small">Imports checked</span>
             <strong>{stats?.analyzed_files ?? insights.fileCount}</strong>
           </div>
           <div>
@@ -129,7 +136,7 @@ export function ReportSummaryView({
               streaming={generatingSummary && receivedAt === 0}
               receivedAt={receivedAt}
               text={aiSummary}
-              nodes={insights.internalNodes}
+              nodes={insights.fileNodes}
               onOpen={onOpenCitation}
             />
           </section>
@@ -177,13 +184,7 @@ export function ReportSummaryView({
         {graph && graph.cyclic_components.length > 0 && (
           <section className="report-section">
             <h4>Circular Dependencies</h4>
-            <div className="stack-xs">
-              {graph.cyclic_components.map((cycle, idx) => (
-                <div key={idx} className="cycle-banner mono small">
-                  {cycle.nodes.join(" ⇄ ")}
-                </div>
-              ))}
-            </div>
+            <CycleExplorer graph={graph} inspect={inspect} code={onOpenCitation} />
           </section>
         )}
       </article>

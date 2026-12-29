@@ -459,15 +459,11 @@ export function App() {
             const updated = (await refreshRepos(true))?.find((r) => r.repository_id === repoId);
             if (updated) {
               if (updated.chunk_count) notify("ok", "Analysis complete.");
-              else
-                notify(
-                  "info",
-                  "No searchable code found. Choose a project with Python, JavaScript or TypeScript files.",
-                );
+              else notify("info", "No searchable text found. See Structure for skipped files.");
             }
             return;
           }
-          update(job.status);
+          update(job.progress || job.status);
         } catch (err) {
           if (++failures < 3) continue;
           notify("error", "Lost contact with the indexing job. Open Repositories to reconnect.");
@@ -568,7 +564,7 @@ export function App() {
     if (!selectedRepo || activeIndexing || restarting) return;
     setRestarting(true);
     try {
-      const job = await api.reindexRepository(selectedRepo.repository_id, true);
+      const job = await api.reindexRepository(selectedRepo.repository_id, false);
       notify("info", "Re-indexing repository...");
       void pollJobUntilDone(job.job_id, selectedRepo.repository_id);
     } catch (err) {
@@ -1214,7 +1210,9 @@ export function App() {
             <p role="status" className="muted small">
               {activeIndexing.status === "queued"
                 ? "Waiting for an analysis worker…"
-                : "Indexing files and resolving dependencies…"}
+                : activeIndexing.status === "running"
+                  ? "Indexing files and resolving dependencies…"
+                  : activeIndexing.status}
             </p>
           </section>
         ) : !selectedRepo.indexed ? (
@@ -1226,22 +1224,6 @@ export function App() {
             </p>
             <button type="button" className="primary-btn compact" onClick={() => void handleReindex()}>
               Analyze Repository
-            </button>
-          </section>
-        ) : activeGraph && !insights.internalNodes.length && tab !== "code" && tab !== "chat" ? (
-          <section className="glass-panel empty-hero-card">
-            <h3>No supported modules found</h3>
-            <p className="muted">
-              Dependency analysis supports Python, JavaScript, and TypeScript, including JSX and TSX.{" "}
-              {selectedRepo.chunk_count
-                ? "Use Code to search other indexed files."
-                : "Choose a repository with supported source files."}
-            </p>
-            <button
-              className="subtle-btn"
-              onClick={() => (selectedRepo.chunk_count ? setTab("code") : setScreen("hero"))}
-            >
-              {selectedRepo.chunk_count ? "Search code" : "Choose repository"}
             </button>
           </section>
         ) : !activeGraph && tab !== "code" && tab !== "chat" ? (
@@ -1313,6 +1295,7 @@ export function App() {
                 <div className="glass-panel empty-inline tall">No structure data available yet.</div>
               ) : (
                 <StructureExplorer
+                  files={insights.fileNodes}
                   data={activeGraph}
                   onInspectRelationships={jumpToRelationships}
                   onOpenCode={jumpToCode}
@@ -1356,7 +1339,7 @@ export function App() {
 
             {tab === "chat" && (
               <RagChatView
-                nodes={insights.internalNodes}
+                nodes={insights.fileNodes}
                 repoName={repoMeta?.name || selectedRepo.name}
                 draft={chatDraft[selectedRepo.repository_id]}
                 messages={activeMessages}
@@ -1377,6 +1360,7 @@ export function App() {
 
             {tab === "report" && (
               <ReportSummaryView
+                inspect={jumpToRelationships}
                 onOpenCitation={jumpToCode}
                 repo={selectedRepo}
                 graph={activeGraph}

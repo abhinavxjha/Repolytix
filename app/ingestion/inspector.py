@@ -164,7 +164,7 @@ class RepositoryInspector:
         self.max_total_size_bytes = max_total_size_bytes
         self.max_source_file_size_bytes = max_source_file_size_bytes
 
-    def inspect(self, repository_path: str | Path) -> RepositoryReport:
+    def inspect(self, repository_path: str | Path, *, inventory: bool = False) -> RepositoryReport:
         """Inspect a repository and return its structural metadata."""
 
         try:
@@ -199,7 +199,7 @@ class RepositoryInspector:
 
                 with os.scandir(current_directory) as entries:
                     for entry in entries:
-                        if entry.is_symlink():
+                        if entry.is_symlink() or getattr(entry, "is_junction", lambda: False)():
                             skipped_symlinks += 1
                             continue
 
@@ -251,13 +251,16 @@ class RepositoryInspector:
                         language = self.LANGUAGE_MAP.get(extension)
 
                         if language is None:
-                            continue
+                            if not inventory:
+                                continue
+                            language = "Text"
 
                         language_counts[language] += 1
 
                         if file_size > self.max_source_file_size_bytes:
                             skipped_large_source_files += 1
-                            continue
+                            if not inventory:
+                                continue
 
                         source_files.append(
                             SourceFile(

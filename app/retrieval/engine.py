@@ -128,6 +128,23 @@ class RetrievalEngine:
     # Retrieval Entry Point
     # --------------------------------------------------------
 
+    def overview_hits(self, repository_id: str) -> tuple[RetrievalHit, ...]:
+        """Anchor broad architecture questions in actual project documentation and entry points."""
+        index = self._repo_graph_indexes.get(repository_id)
+        if not index:
+            return ()
+        priorities = ("readme.md", "readme.rst", "readme", "main.rs", "main.go", "main.py",
+                      "main.java", "program.cs", "main.cpp", "main.c", "main.dart", "app.py",
+                      "main.ts", "index.ts", "index.js", "index.php", "lib.rs", "app.tsx",
+                      "cargo.toml", "go.mod", "package.json", "pyproject.toml", "pom.xml")
+        candidates = []
+        for path, chunks in index.chunks_by_file.items():
+            name = path.rsplit("/", 1)[-1].lower()
+            if chunks and name in priorities:
+                candidates.append((path.count("/") + priorities.index(name) / 10, path))
+        return tuple(self._to_hit(_CandidateState(index.chunks_by_file[path][0], ""), "file", None)
+                     for _, path in sorted(candidates)[:4])
+
     def file_hits(self, repository_id: str, file_path: str) -> tuple[RetrievalHit, ...]:
         """Read one exact path in source order, only from the registered index."""
         index = self._repo_graph_indexes.get(repository_id)
@@ -682,15 +699,15 @@ class RetrievalEngine:
             file_to_node_ids={k: tuple(sorted(v)) for k, v in file_to_nodes.items()},
             module_to_node_ids={k: tuple(sorted(v)) for k, v in module_to_nodes.items()},
             chunks_by_module={
-                k: tuple(sorted(v, key=lambda c: (c.start_line, c.chunk_id)))
+                k: tuple(sorted(v, key=lambda c: (c.start_line, c.start_byte, c.chunk_id)))
                 for k, v in by_module.items()
             },
             chunks_by_file={
-                k: tuple(sorted(v, key=lambda c: (c.start_line, c.chunk_id)))
+                k: tuple(sorted(v, key=lambda c: (c.start_line, c.start_byte, c.chunk_id)))
                 for k, v in by_file.items()
             },
             siblings_by_parent={
-                k: tuple(sorted(v, key=lambda c: (c.start_line, c.chunk_id)))
+                k: tuple(sorted(v, key=lambda c: (c.start_line, c.start_byte, c.chunk_id)))
                 for k, v in by_parent.items()
             },
         )

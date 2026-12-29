@@ -14,7 +14,16 @@ interface Props {
 }
 
 export const AnswerMarkdown = memo(function AnswerMarkdown({ text, nodes, onOpen, receivedAt, streaming }: Props) {
-  const files = useMemo(() => new Set(nodes.map((node) => node.file_path).filter(Boolean)), [nodes]);
+  const files = useMemo(
+    () =>
+      new Set(
+        nodes
+          .filter((node) => node.dependency_kind !== "Metadata only")
+          .map((node) => node.file_path)
+          .filter(Boolean),
+      ),
+    [nodes],
+  );
 
   // Completed streams and old messages only need ordinary text nodes.
   const animateWords = streaming || !!receivedAt;

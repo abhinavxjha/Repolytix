@@ -1,3 +1,4 @@
+import { cycleMarkdown } from "./cycles";
 export interface RepositoryRecord {
   repository_id: string;
   tenant_id: string;
@@ -46,6 +47,7 @@ export interface UserLLMSettings {
 }
 
 export interface JobRecord {
+  progress?: string | null;
   job_id: string;
   repository_id: string;
   status: "queued" | "running" | "succeeded" | "failed";
@@ -160,7 +162,29 @@ export interface GraphStatistics {
   self_imports: number;
 }
 
+export interface InventoryFile {
+  path: string;
+  language: string;
+  size: number;
+  source: boolean;
+  analyzed: boolean;
+  indexed: boolean;
+  reason?: string;
+  redacted?: boolean;
+}
+
 export interface GraphPayload {
+  coverage?: {
+    files: InventoryFile[];
+    analyzed: number;
+    indexed: number;
+    source_count: number;
+    primary_language: string | null;
+    languages: Record<string, number>;
+    symlinks: number;
+    excluded_directories: number;
+    manifests: { path: string; packages: string[]; count: number }[];
+  };
   unresolved_imports?: { source_file: string; start_line: number; statement: string; reason: string }[];
   repository_id: string;
   graph: {
@@ -474,8 +498,9 @@ export interface RepoInsights {
   folderCount: number;
   languages: Array<{ name: string; count: number; pct: number }>;
   hotspots: ModuleHotspot[];
-  healthScore: number;
-  healthLabel: "Healthy" | "Moderate" | "Needs Attention";
+  fileNodes: GraphNode[];
+  healthScore: number | null;
+  healthLabel: "Partial coverage" | "Healthy" | "Moderate" | "Needs Attention";
   complexityLabel: "Low" | "Moderate" | "High";
   avgFanOut: number;
   insights: string[];
@@ -506,8 +531,9 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
       folderCount: 0,
       languages: [],
       hotspots: [],
-      healthScore: 100,
-      healthLabel: "Healthy",
+      fileNodes: [],
+      healthScore: null,
+      healthLabel: "Partial coverage",
       complexityLabel: "Low",
       avgFanOut: 0,
       insights: [],
@@ -522,7 +548,22 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
   const folders = new Set<string>();
   const langCounts = new Map<string, number>();
 
-  for (const node of internalNodes) {
+  const coverage = data.coverage;
+  const byPath = new Map(internalNodes.map((n) => [n.file_path, n]));
+  const fileNodes =
+    coverage?.files.map(
+      (f) =>
+        byPath.get(f.path) ?? {
+          node_id: "file:" + f.path,
+          file_path: f.path,
+          name: f.path,
+          language: f.language,
+          is_internal: true,
+          dependency_kind: f.indexed ? "Searchable" : "Metadata only",
+        },
+    ) ?? internalNodes;
+  const inventory = new Map(coverage?.files.map((f) => [f.path, f]));
+  for (const node of fileNodes) {
     if (node.file_path) {
       files.add(node.file_path);
       const segs = node.file_path.split("/").filter(Boolean);
@@ -531,7 +572,9 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
       }
     }
     if (!node.file_path) continue;
-    const lang = inferLanguage(node);
+    const item = inventory.get(node.file_path);
+    if (item && !item.source) continue;
+    const lang = item?.language ?? inferLanguage(node);
     langCounts.set(lang, (langCounts.get(lang) || 0) + 1);
   }
 
@@ -588,9 +631,23 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
   const unresolvedPenalty = Math.min(30, Math.round((unresolved / totalImports) * 100));
   const selfPenalty = Math.min(15, selfCount * 5);
   const couplingPenalty = avgFanOut > 6 ? 12 : avgFanOut > 4 ? 6 : 0;
-  const healthScore = Math.max(15, 100 - cyclePenalty - unresolvedPenalty - selfPenalty - couplingPenalty);
+  const incomplete = coverage
+    ? !coverage.analyzed ||
+      coverage.analyzed < coverage.source_count ||
+      coverage.files.some((f) => f.source && !f.analyzed)
+    : !internalNodes.length;
+  const healthScore = incomplete
+    ? null
+    : Math.max(15, 100 - cyclePenalty - unresolvedPenalty - selfPenalty - couplingPenalty);
 
-  const healthLabel = healthScore >= 80 ? "Healthy" : healthScore >= 55 ? "Moderate" : "Needs Attention";
+  const healthLabel =
+    healthScore === null
+      ? "Partial coverage"
+      : healthScore >= 80
+        ? "Healthy"
+        : healthScore >= 55
+          ? "Moderate"
+          : "Needs Attention";
   const complexityLabel =
     avgFanOut >= 4.5 || internalNodes.length >= 80
       ? "High"
@@ -599,6 +656,18 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
         : "Low";
 
   const insights: string[] = [];
+  if (coverage)
+    insights.push(
+      coverage.indexed +
+        " of " +
+        coverage.files.length +
+        " files indexed. Static import checks cover " +
+        coverage.analyzed +
+        " files. " +
+        (incomplete
+          ? "Health score withheld because source coverage is incomplete."
+          : "Checks reflect detected imports only."),
+    );
   if (hotspots.length > 0 && hotspots[0].score > 0) {
     insights.push(
       `Core hub module is ${hotspots[0].nodeId} (${hotspots[0].incoming} incoming, ${hotspots[0].outgoing} outgoing edges).`,
@@ -606,10 +675,10 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
   }
   if (cycles > 0) {
     insights.push(
-      `${cycles} circular dependency component${cycles === 1 ? "" : "s"} detected — consider introducing interfaces or inverting imports.`,
+      `${cycles} circular dependency group${cycles === 1 ? "" : "s"} detected. Review the example loops below to see which imports connect the modules.`,
     );
-  } else {
-    insights.push("Dependency graph is acyclic across internal modules with clean directional flow.");
+  } else if (!incomplete) {
+    insights.push("No cycles found in detected internal imports.");
   }
   if (unresolved > 0) {
     insights.push(
@@ -626,6 +695,7 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
     internalNodes,
     externalNodes,
     stdlibNodes,
+    fileNodes,
     fileCount: files.size || stats?.analyzed_files || internalNodes.length,
     folderCount: folders.size,
     languages,
@@ -652,13 +722,19 @@ export function buildMarkdownReport(
     `- **Source:** ${meta.displayUrl}`,
     `- **Branch:** ${meta.branch}`,
     `- **Generated:** ${new Date().toISOString()}`,
-    `- **Health Score:** ${insights.healthScore}/100 (${insights.healthLabel})`,
+    `- **Health Score:** ${insights.healthScore === null ? "N/A" : insights.healthScore + "/100"} (${insights.healthLabel})`,
     `- **Structural Complexity:** ${insights.complexityLabel} (avg fan-out: ${insights.avgFanOut})`,
     "",
     "## Metrics",
     "",
     `- Internal modules: ${insights.internalNodes.length}`,
-    `- Files analyzed: ${stats?.analyzed_files ?? insights.fileCount}`,
+    ...(graph?.coverage
+      ? [
+          "- Primary language: " + (graph.coverage.primary_language ?? "Unknown"),
+          "- Files indexed: " + graph.coverage.indexed + " of " + graph.coverage.files.length,
+        ]
+      : []),
+    `- Files checked for imports: ${stats?.analyzed_files ?? insights.fileCount}`,
     `- Folders: ${insights.folderCount}`,
     `- Semantic chunks indexed: ${repo.chunk_count}`,
     `- Internal edges: ${stats?.internal_edges ?? 0}`,
@@ -698,11 +774,7 @@ export function buildMarkdownReport(
   }
 
   if (graph && graph.cyclic_components.length > 0) {
-    lines.push("## Circular Dependencies", "");
-    for (const c of graph.cyclic_components) {
-      lines.push(`- ${c.nodes.join(" ⇄ ")}`);
-    }
-    lines.push("");
+    lines.push(...cycleMarkdown(graph.cyclic_components));
   }
 
   return lines.join("\n");

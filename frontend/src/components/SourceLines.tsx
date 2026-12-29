@@ -2,9 +2,41 @@ import { useMemo, memo, type ReactNode } from "react";
 import Prism from "prismjs";
 import "prismjs/components/prism-python";
 import "prismjs/components/prism-typescript";
+import "prismjs/components/prism-rust";
+import "prismjs/components/prism-go";
+import "prismjs/components/prism-java";
+import "prismjs/components/prism-c";
+import "prismjs/components/prism-cpp";
+import "prismjs/components/prism-csharp";
+import "prismjs/components/prism-sql";
+import "prismjs/components/prism-toml";
+import "prismjs/components/prism-yaml";
+import "prismjs/components/prism-json";
+import "prismjs/components/prism-bash";
+import "prismjs/components/prism-ruby";
+import "prismjs/components/prism-kotlin";
 import type { RetrievalHit } from "../api";
 
 const grammars: Record<string, string> = {
+  rs: "rust",
+  go: "go",
+  java: "java",
+  c: "c",
+  h: "c",
+  cpp: "cpp",
+  hpp: "cpp",
+  cc: "cpp",
+  cs: "csharp",
+  sql: "sql",
+  toml: "toml",
+  yml: "yaml",
+  yaml: "yaml",
+  json: "json",
+  sh: "bash",
+  bash: "bash",
+  rb: "ruby",
+  kt: "kotlin",
+  kts: "kotlin",
   py: "python",
   pyi: "python",
   js: "javascript",

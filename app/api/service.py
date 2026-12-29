@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
 from app.analysis import DependencyAnalysisResult, DependencyAnalyzer
+from app.ingestion.catalog import snapshot
 from app.api.jobs import BackgroundJobManager
 from app.api.models import (
     BackendConfig,
@@ -86,6 +87,7 @@ class RepolytixBackendService:
         self._lock = threading.RLock()
         self._index_lock = threading.Lock()
         self._repositories: dict[str, RepositoryRecord] = {}
+        self._coverage = {}
         self._dependency_results: dict[str, DependencyAnalysisResult] = {}
 
     @property
@@ -243,6 +245,7 @@ class RepolytixBackendService:
 
             with self._lock:
                 self._repositories.pop(record.repository_id, None)
+                self._coverage.pop(record.repository_id, None)
                 self._dependency_results.pop(record.repository_id, None)
 
     # --------------------------------------------------------
@@ -260,9 +263,10 @@ class RepolytixBackendService:
             tenant_id=self._tenant_id,
             repository_id=record.repository_id,
             job_type="index_repository",
-            task=lambda: self.index_repository_sync(
+            with_progress=True,
+            task=lambda progress: self.index_repository_sync(
                 record.repository_id,
-                full_rebuild=full_rebuild,
+                full_rebuild=full_rebuild, progress=progress,
             ),
         )
 
@@ -271,15 +275,30 @@ class RepolytixBackendService:
         repository_id: str,
         *,
         full_rebuild: bool = False,
+        progress: Callable[[str], None] = lambda stage: None,
     ) -> dict[str, Any]:
         record = self.get_repository(repository_id)
         repo_path = Path(record.local_path)
 
-        dep_result = self._dependency_analyzer.analyze(repo_path)
-        chunk_result = self._chunker.chunk_repository(
-            repo_path,
-            dependency_result=dep_result,
-        )
+        progress("Inspecting files")
+        with snapshot(repo_path) as (report, coverage):
+            progress(f"Mapping imports across {len(report.source_files)} text files")
+            dep_result = self._dependency_analyzer.analyze_from_report(report)
+            progress("Preparing searchable text")
+            chunk_result = self._chunker.chunk_from_report(
+                report, dependency_result=dep_result, include_text=True,
+            )
+        dep_result = replace(dep_result, repository_root=str(repo_path),
+                             module_discovery=replace(dep_result.module_discovery, repository_root=str(repo_path)))
+        indexed = {chunk.file_path for chunk in chunk_result.chunks}
+        analyzed = set(dep_result.analyzed_files)
+        for row in coverage["files"]:
+            row.update(indexed=row["path"] in indexed, analyzed=row["path"] in analyzed)
+            if not row["indexed"]:
+                row.setdefault("reason", "No searchable content")
+        coverage.update(indexed=len(indexed), analyzed=len(analyzed),
+                        source_count=sum(row["source"] for row in coverage["files"]))
+        progress(f"Indexing {len(chunk_result.chunks):,} passages")
 
         with self._index_lock:
             # A background analysis can finish after deletion or re-registration.
@@ -298,6 +317,7 @@ class RepolytixBackendService:
             )
 
             with self._lock:
+                self._coverage[record.repository_id] = coverage
                 self._dependency_results[record.repository_id] = dep_result
                 self._repositories[record.repository_id] = RepositoryRecord(
                     repository_id=record.repository_id,
@@ -308,7 +328,7 @@ class RepolytixBackendService:
                     created_at=record.created_at,
                     indexed=True,
                     chunk_count=idx_result.statistics.total_indexed_chunks,
-                    module_count=len(dep_result.module_discovery.modules),
+                    module_count=sum(node.is_internal for node in dep_result.graph.nodes),
                     last_indexed_at=idx_result.indexed_at,
                 )
 
@@ -348,6 +368,7 @@ class RepolytixBackendService:
     ) -> dict[str, Any]:
         record = self.get_repository(repository_id)
         with self._lock:
+            coverage = self._coverage.get(record.repository_id)
             dep_result = self._dependency_results.get(record.repository_id)
         if dep_result is None:
             raise NotFoundError(
@@ -357,6 +378,7 @@ class RepolytixBackendService:
         return {
             "repository_id": record.repository_id,
             "graph": dep_result.graph.to_dict(),
+            "coverage": coverage,
             "cyclic_components": [
                 {"nodes": list(c.nodes), "edges": [list(e) for e in c.edges]}
                 for c in dep_result.cyclic_components

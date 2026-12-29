@@ -246,6 +246,15 @@ class RAGPipeline:
             )
         ]
 
+        anchors = ()
+        if cfg.retrieval_filter is None and re.search(
+            r"architectural summary|project overview|what does this (?:repository|repo|project) do",
+            clean_question, re.I,
+        ):
+            anchors = self._retrieval_engine.overview_hits(repo_id)
+            ids = {hit.chunk_id for hit in anchors}
+            relevant_hits = [*anchors, *(hit for hit in relevant_hits if hit.chunk_id not in ids)]
+
         context_hits = (
             retrieval_result.context_hits
             if (cfg.include_dependency_context and relevant_hits)
@@ -327,7 +336,8 @@ class RAGPipeline:
 
         source_ids = {s.chunk_id for s in context.snippets}
         sources = tuple(
-            hit for hit in retrieval_result.all_hits if hit.chunk_id in source_ids
+            hit for hit in {h.chunk_id: h for h in (*anchors, *retrieval_result.all_hits)}.values()
+            if hit.chunk_id in source_ids
         )
         elapsed_ms = (time.perf_counter() - start_time) * 1000.0
 

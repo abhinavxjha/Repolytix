@@ -1108,3 +1108,24 @@ body:has(.expanded.graph-canvas-wrap) {
     display: block;
   }
 }
+
+.digest .scope {
+  padding: 14px 20px;
+  font-size: .9rem;
+  overflow-wrap: anywhere;
+}
+.scope summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.scope p, .scope details {
+  margin: .7rem 0 0;
+  line-height: 1.6;
+}
+.scope p {
+  color: var(--muted);
+}
+
+.scope > .pill {
+  margin: .5rem .4rem 0 0;
+}

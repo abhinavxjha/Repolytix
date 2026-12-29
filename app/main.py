@@ -173,7 +173,7 @@ def build_service(
 
     service = RepolytixBackendService(
         repository_manager=RepositoryManager(storage_path=cfg.storage_dir),
-        dependency_analyzer=DependencyAnalyzer(use_installed_metadata=False),
+        dependency_analyzer=DependencyAnalyzer(use_installed_metadata=False, analyze_unindexed_files=True),
         chunker=chunker,
         indexer=indexer,
         retrieval_engine=retrieval_engine,
@@ -199,11 +199,13 @@ def create_app(settings: AppSettings | None = None) -> Any:
         metadata_store.close()
 
     origins = [o.strip() for o in cfg.cors_origins.split(",") if o.strip()]
-    return create_fastapi_app(
+    application = create_fastapi_app(
         service,
         cors_origins=origins,
         on_shutdown=_shutdown,
     )
+    application.state.desktop = False
+    return application
 
 
 app = create_app()

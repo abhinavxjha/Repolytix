@@ -304,7 +304,7 @@ def test_indirect_circular_dependency_and_mixed_languages(tmp_path: Path):
             edges=(("a", "b"), ("b", "c"), ("c", "a")),
         ),
     )
-    assert result.analyzed_files == ("a.py", "b.py", "c.py")
+    assert result.analyzed_files == ("a.py", "b.py", "c.py", "styles.css")
 
 
 def test_determinism_across_repeated_pipeline_runs(tmp_path: Path):

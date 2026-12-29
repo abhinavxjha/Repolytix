@@ -4,6 +4,7 @@ import { FileCodeIcon, FolderIcon, SearchIcon } from "./Icons";
 
 interface Props {
   data: GraphPayload;
+  files: GraphNode[];
   onInspectRelationships: (nodeId: string) => void;
   onOpenCode: (filePath: string) => void;
 }
@@ -95,15 +96,14 @@ function buildFileTree(nodes: GraphNode[]): TreeNode[] {
   return materialize(root);
 }
 
-export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: Props) {
+export function StructureExplorer({ data, files: internalNodes, onInspectRelationships, onOpenCode }: Props) {
   const [filter, setFilter] = useState("");
 
   const [selectedPath, setSelectedPath] = useState<string | null>(null);
 
-  const internalNodes = useMemo(
-    () => data.graph.nodes.filter((n) => n.is_internal && Boolean(n.file_path)),
-    [data.graph.nodes],
-  );
+  const inventory = useMemo(() => new Map(data.coverage?.files.map((file) => [file.path, file])), [data.coverage]);
+  const selected = inventory.get(selectedPath ?? "");
+  const mapped = !selected || selected.analyzed;
 
   const filteredNodes = useMemo(() => {
     const q = filter.trim().toLowerCase();
@@ -188,6 +188,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
       }
 
       const mod = item.moduleNode!;
+      const file = inventory.get(item.fullPath);
       const isSelected = selectedPath === item.fullPath;
       const inCycle = cycleSet.has(mod.node_id);
       const outCount = edgeCounts.out.get(mod.node_id) || 0;
@@ -205,7 +206,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
           <span className="tree-name mono">{item.name}</span>
           {inCycle && <span className="pill danger">cycle</span>}
           <span className="tree-meta muted mono">
-            {inCount}← · →{outCount}
+            {file && !file.analyzed ? (file.indexed ? file.language : "Skipped") : inCount + "← · →" + outCount}
           </span>
         </button>
       );
@@ -240,7 +241,7 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
           {tree.length === 0 ? (
             <div className="empty-inline">
               <strong>No matching files</strong>
-              <p className="muted small">Adjust your filter to see discovered modules.</p>
+              <p className="muted small">Adjust your filter to see files.</p>
             </div>
           ) : (
             renderNodes(tree)
@@ -253,41 +254,57 @@ export function StructureExplorer({ data, onInspectRelationships, onOpenCode }: 
           <div className="empty-inline tall">
             <FolderIcon size={24} />
             <strong>Select a file or module</strong>
-            <p className="muted small">Choose a file from the tree to see which modules use it.</p>
+            <p className="muted small">Choose a file from the tree to see its indexing status and dependencies.</p>
           </div>
         ) : (
           <div className="stack-md">
             <div className="row-wrap">
               <span className="pill info">{selectedModule.dependency_kind}</span>
               {cycleSet.has(selectedModule.node_id) && <span className="pill danger">In Cycle</span>}
-              {selectedModule.language && <span className="pill neutral">{selectedModule.language}</span>}
+              {selectedModule.language && (
+                <span className="pill neutral">{selected?.language ?? selectedModule.language}</span>
+              )}
             </div>
 
             <div>
               <h3 className="mono break">{selectedModule.name}</h3>
-              {selectedModule.file_path && <p className="muted mono small break">{selectedModule.file_path}</p>}
+              {selectedModule.file_path && selectedModule.name !== selectedModule.file_path && (
+                <p className="muted mono small break">{selectedModule.file_path}</p>
+              )}
             </div>
 
-            <div className="mini-stat-grid">
-              <div className="mini-stat">
-                <span className="muted small">Imports</span>
-                <strong>{edgeCounts.out.get(selectedModule.node_id) || 0}</strong>
+            {selected && (
+              <p className="muted small break">
+                {selected.size.toLocaleString()} bytes ·{" "}
+                {selected.reason ?? (mapped ? "Imports checked" : "Text search only")}
+                {selected.redacted && " · Possible credentials redacted"}
+                {selected.language === "Jupyter" && " · Cell source only, outputs excluded"}
+              </p>
+            )}
+            {mapped && (
+              <div className="mini-stat-grid">
+                <div className="mini-stat">
+                  <span className="muted small">Imports</span>
+                  <strong>{edgeCounts.out.get(selectedModule.node_id) || 0}</strong>
+                </div>
+                <div className="mini-stat">
+                  <span className="muted small">Imported By</span>
+                  <strong>{edgeCounts.inc.get(selectedModule.node_id) || 0}</strong>
+                </div>
               </div>
-              <div className="mini-stat">
-                <span className="muted small">Imported By</span>
-                <strong>{edgeCounts.inc.get(selectedModule.node_id) || 0}</strong>
-              </div>
-            </div>
+            )}
 
             <div className="stack-sm">
-              <button
-                type="button"
-                className="primary-btn compact full"
-                onClick={() => onInspectRelationships(selectedModule.node_id)}
-              >
-                Inspect dependencies
-              </button>
-              {selectedModule.file_path && (
+              {mapped && (
+                <button
+                  type="button"
+                  className="primary-btn compact full"
+                  onClick={() => onInspectRelationships(selectedModule.node_id)}
+                >
+                  Inspect dependencies
+                </button>
+              )}
+              {selected?.indexed !== false && selectedModule.file_path && (
                 <button
                   type="button"
                   className="subtle-btn full"

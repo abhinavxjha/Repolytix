@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import bisect
 import hashlib
+import re
 from dataclasses import replace
 from pathlib import Path
 from typing import Sequence
@@ -98,6 +99,7 @@ class SemanticCodeChunker:
         self,
         report: RepositoryReport,
         dependency_result: DependencyAnalysisResult | None = None,
+        *, include_text: bool = False,
     ) -> ChunkingResult:
         """Chunk all supported source files from an existing RepositoryReport."""
         try:
@@ -128,10 +130,17 @@ class SemanticCodeChunker:
 
             language = script_language(rel_path) or "python"
             if language == "python" and source_file.language != "Python" and suffix not in _PYTHON_EXTENSIONS:
-                skipped_files.append(rel_path)
+                if include_text:
+                    total_files += 1
+                    data = self._read_repository_file(repo_root, rel_path)
+                    all_chunks.extend(self._text_chunks(rel_path, source_file.language.lower(), data,
+                                                        dep_context.get(rel_path, (None, (), ()))))
+                    chunked_files += 1
+                else:
+                    skipped_files.append(rel_path)
                 continue
 
-            if rel_path in companion_stubs:
+            if rel_path in companion_stubs and not include_text:
                 skipped_files.append(rel_path)
                 continue
 
@@ -178,6 +187,41 @@ class SemanticCodeChunker:
             skipped_files=tuple(sorted(skipped_files)),
             statistics=statistics,
         )
+
+    def _text_chunks(self, path, language, data, context):
+        """Keep source coordinates, including long lines and multi-byte characters."""
+        module, internal, external = context
+        offset, line = 0, 1
+        declaration = re.compile(
+            r"(?m)^[ \t]*(?:(?:pub(?:\([^)]*\))?|export|public|private|static|async|open)\s+)*"
+            r"(fn|func|function|def|fun|struct|class|enum|trait|interface|impl|type)\s+(\w+)")
+        while offset < len(data):
+            end = min(offset + 3800, len(data))
+            if end < len(data):
+                boundary = data.rfind(b"\n", offset + 1600, end)
+                if boundary >= 0:
+                    end = boundary + 1
+                else:
+                    while data[end] & 192 == 128:
+                        end -= 1
+            content = data[offset:end].decode("utf8")
+            next_line = line + content.count("\n")
+            if content.strip():
+                match = declaration.search(content) if module else None
+                kind = ChunkKind.MODULE_CODE
+                symbol = None
+                if match:
+                    symbol = match[2]
+                    kind = (ChunkKind.FUNCTION if match[1] in {"fn", "func", "function", "def", "fun"}
+                            else ChunkKind.CLASS)
+                yield self._create_chunk(
+                    file_path=path, language=language, module_name=module,
+                    kind=kind, content=content, start_line=line,
+                    end_line=next_line - int(content.endswith("\n")), start_byte=offset,
+                    end_byte=end, symbol_name=symbol, qualified_name=symbol,
+                    internal_dependencies=internal, external_dependencies=external,
+                )
+            offset, line = end, next_line
 
     def chunk_file(
         self,

@@ -1,3 +1,4 @@
+import { CycleExplorer } from "./CycleExplorer";
 import { AnswerMarkdown } from "./AnswerMarkdown";
 import {
   ArrowUpRight,
@@ -41,6 +42,7 @@ export function Overview({
   ready,
 }: Props) {
   const stats = graph.statistics;
+  const scope = graph.coverage;
   const missing = graph.unresolved_imports ?? [];
   const cycles = graph.cyclic_components;
   const edges = [
@@ -51,9 +53,11 @@ export function Overview({
   const count = graph.graph.edges.length;
   const metrics = [
     {
-      title: "Files analyzed",
-      value: stats?.analyzed_files ?? info.fileCount,
-      meta: info.folderCount + " folders",
+      title: scope ? "Files indexed" : "Files analyzed",
+      value: scope?.indexed ?? stats?.analyzed_files ?? info.fileCount,
+      meta: scope
+        ? "of " + scope.files.length + " files · " + (scope.primary_language ?? "Text")
+        : info.folderCount + " folders",
       Icon: Files,
       view: "structure",
     },
@@ -73,7 +77,7 @@ export function Overview({
     },
     {
       title: "Health score",
-      value: info.healthScore + "/100",
+      value: info.healthScore === null ? "N/A" : info.healthScore + "/100",
       meta: info.healthLabel,
       Icon: Activity,
       view: "report",
@@ -94,6 +98,49 @@ export function Overview({
           </button>
         ))}
       </div>
+      {scope && (
+        <details className="glass-panel scope">
+          <summary>
+            Analysis coverage · {scope.analyzed} files checked for imports · {scope.files.length - scope.indexed}{" "}
+            skipped
+          </summary>
+          <p>
+            Search and Ask AI use indexed text. The graph uses detected static imports. Dynamic imports, aliases
+            and build rules may be missed.
+          </p>
+          <p>{info.languages.map((l) => l.name + " (" + l.count + ")").join(" · ")}</p>
+          {info.healthScore === null && (
+            <p>The health score requires import checks for all detected source files.</p>
+          )}
+          {Object.entries(
+            scope.files.reduce<Record<string, number>>((reasons, file) => {
+              if (file.reason) reasons[file.reason] = (reasons[file.reason] ?? 0) + 1;
+              return reasons;
+            }, {}),
+          ).map(([reason, n]) => (
+            <span className="pill neutral" key={reason}>
+              {reason} · {n}
+            </span>
+          ))}
+          <p>
+            {scope.excluded_directories} excluded directories · {scope.symlinks} skipped links.{" "}
+            <button className="text-action" onClick={() => open("structure")}>
+              Browse files and skip reasons
+            </button>
+          </p>
+          {scope.manifests.map((m) => (
+            <details key={m.path}>
+              <summary>
+                {m.path} · {m.count} packages detected
+              </summary>
+              <p>
+                {m.packages.join(", ")}
+                {m.count > m.packages.length && " …"}
+              </p>
+            </details>
+          ))}
+        </details>
+      )}
       <div className="overview-columns">
         <section className="glass-panel">
           <div className="between-wrap">
@@ -102,7 +149,11 @@ export function Overview({
               View graph <ArrowUpRight size={15} />
             </button>
           </div>
-          <p>Choose a module to see what it imports and what depends on it.</p>
+          <p>
+            {info.internalNodes.length
+              ? "Choose a module to see what it imports and what depends on it."
+              : "No dependencies mapped. Browse indexed files in Structure."}
+          </p>
           <div className="module-rank rank-head">
             <span>Module</span>
             <span>Used by</span>
@@ -130,20 +181,7 @@ export function Overview({
               <GitMerge size={16} />
               Circular groups <b>{cycles.length}</b>
             </summary>
-            <p>
-              {cycles.length
-                ? "Modules in each group depend on one another, directly or indirectly."
-                : "No circular dependencies found."}
-            </p>
-            {cycles.map((group, i) => (
-              <div className="review-group" key={i}>
-                {group.nodes.map((id) => (
-                  <button key={id} className="text-action mono" onClick={() => inspect(id)}>
-                    {id}
-                  </button>
-                ))}
-              </div>
-            ))}
+            <CycleExplorer graph={graph} inspect={inspect} code={code} />
           </details>
           <details>
             <summary>
@@ -217,7 +255,7 @@ export function Overview({
             streaming={busy && receivedAt === 0}
             receivedAt={receivedAt}
             text={summary}
-            nodes={info.internalNodes}
+            nodes={info.fileNodes}
             onOpen={code}
           />
         )}

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
 from enum import Enum
+from typing import Sequence
 
 
 # ============================================================
@@ -176,7 +177,7 @@ class VectorRecord:
     """Record stored inside a vector store collection."""
 
     chunk_id: str
-    vector: tuple[float, ...]
+    vector: Sequence[float]
     document: str
     metadata: dict[str, str | int | float | bool | None]
 

@@ -58,6 +58,7 @@ class JobRecord:
     updated_at: str
     error: str | None = None
     result: dict | None = None
+    progress: str | None = None
 
     def to_dict(self) -> dict:
         return asdict(self)

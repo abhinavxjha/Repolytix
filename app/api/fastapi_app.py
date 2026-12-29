@@ -168,6 +168,8 @@ def create_fastapi_app(
                 local=getattr(app.state, "desktop", False),
             )
         elif local_path:
+            if getattr(app.state, "desktop", None) is False:
+                raise BadRequestError("Local folders require the desktop server.")
             repo, job = service.register_local_repository(
                 local_path,
                 name=payload.get("name"),

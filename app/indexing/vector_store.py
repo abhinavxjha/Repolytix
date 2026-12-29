@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+from array import array
 import importlib
 import re
 from pathlib import Path
@@ -144,7 +145,7 @@ class InMemoryVectorStore:
         for rec in records:
             collection[rec.chunk_id] = VectorRecord(
                 chunk_id=rec.chunk_id,
-                vector=tuple(float(v) for v in rec.vector),
+                vector=array("d", rec.vector),
                 document=rec.document,
                 metadata=dict(rec.metadata),
             )

@@ -177,12 +177,14 @@ class RepositoryIndexer:
         if rebuild:
             self._vector_store.delete_repository(repo_id)
 
-        vector_records: list[VectorRecord] = []
-        if to_embed_chunks:
-            embedded = self._embedding_service.embed_chunks(to_embed_chunks)
+        # Bound temporary embedding memory even for large monorepos.
+        for start in range(0, len(to_embed_chunks), 128):
+            vector_records: list[VectorRecord] = []
+            batch = to_embed_chunks[start:start + 128]
+            embedded = self._embedding_service.embed_chunks(batch)
             embedding_dimension = embedded[0].dimension
 
-            for chunk, emb in zip(to_embed_chunks, embedded):
+            for chunk, emb in zip(batch, embedded):
                 vector_records.append(
                     VectorRecord(
                         chunk_id=chunk.chunk_id,
