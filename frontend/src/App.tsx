@@ -261,6 +261,8 @@ export function App() {
   const [targetChunk, setTargetChunk] = useState<string>();
   const sessions = React.useRef(new Map<string, string>());
   const listVersion = React.useRef(0);
+  const listRequest = React.useRef<Promise<RepositoryRecord[] | null> | null>(null);
+  const [listStatus, setListStatus] = useState<"loading" | "ready" | "failed">("loading");
   const watching = React.useRef(new Set<string>());
   const [codePathSeed, setCodePathSeed] = useState("");
 
@@ -368,27 +370,38 @@ export function App() {
     }
   }
 
-  async function refreshRepos() {
+  function refreshRepos(force = false) {
+    // The initial load and drawer share a request. Mutations need a newer snapshot.
+    if (!force && listRequest.current) return listRequest.current;
     const version = ++listVersion.current;
-    try {
-      const res = await api.listRepositories();
-      if (version !== listVersion.current) return res.repositories;
-      setRepos(res.repositories);
-      setSelectedId((current) =>
-        res.repositories.some((repo) => repo.repository_id === current)
-          ? current
-          : (res.repositories[0]?.repository_id ?? null),
-      );
-      for (const job of res.active_jobs ?? []) {
-        if (res.repositories.some((repo) => repo.repository_id === job.repository_id)) {
-          void pollJobUntilDone(job.job_id, job.repository_id);
+    setListStatus("loading");
+    const pending = api
+      .listRepositories()
+      .then((res) => {
+        if (version !== listVersion.current) return null;
+        setListStatus("ready");
+        setRepos(res.repositories);
+        setSelectedId((current) =>
+          res.repositories.some((repo) => repo.repository_id === current)
+            ? current
+            : (res.repositories[0]?.repository_id ?? null),
+        );
+        for (const job of res.active_jobs ?? []) {
+          if (res.repositories.some((repo) => repo.repository_id === job.repository_id)) {
+            void pollJobUntilDone(job.job_id, job.repository_id);
+          }
         }
-      }
-      return res.repositories;
-    } catch (err) {
-      notify("error", err instanceof Error ? err.message : "Failed to load repositories");
-      return [];
-    }
+        return res.repositories;
+      })
+      .catch(() => {
+        if (version === listVersion.current) setListStatus("failed");
+        return null;
+      })
+      .finally(() => {
+        if (version === listVersion.current) listRequest.current = null;
+      });
+    listRequest.current = pending;
+    return pending;
   }
 
   async function loadGraph(repoId: string, force = false) {
@@ -405,8 +418,12 @@ export function App() {
   }
 
   useEffect(() => {
-    void refreshHealth();
-    void refreshRepos();
+    void refreshRepos().then(() => refreshHealth());
+    const reconnect = () => {
+      void refreshRepos().then(() => refreshHealth());
+    };
+    window.addEventListener("online", reconnect);
+    return () => window.removeEventListener("online", reconnect);
   }, []);
 
   useEffect(() => {
@@ -439,7 +456,7 @@ export function App() {
               return copy;
             });
             await loadGraph(repoId, true);
-            const updated = (await refreshRepos()).find((r) => r.repository_id === repoId);
+            const updated = (await refreshRepos(true))?.find((r) => r.repository_id === repoId);
             if (updated) {
               if (updated.chunk_count) notify("ok", "Analysis complete.");
               else
@@ -491,7 +508,7 @@ export function App() {
         const githubId = (url: string) => url.replace(/\.git$/i, "").toLowerCase();
         const matches = (repo: RepositoryRecord) =>
           repo.source_url && githubId(repo.source_url) === githubId(cleaned);
-        const known = repos.some(matches) && (await refreshRepos()).find(matches);
+        const known = repos.some(matches) && ((await refreshRepos()) ?? repos).find(matches);
         if (known) {
           setSelectedId(known.repository_id);
           setShowRepoDrawer(false);
@@ -514,6 +531,8 @@ export function App() {
       setRepoName("");
       setShowRepoDrawer(false);
       listVersion.current++;
+      listRequest.current = null;
+      setListStatus("ready");
       setRepos((prev) => [
         res.repository,
         ...prev.filter((r) => r.repository_id !== res.repository.repository_id),
@@ -580,7 +599,10 @@ export function App() {
         return copy;
       });
       notify("ok", `Removed "${repo.name}".`);
-      const remaining = await refreshRepos();
+      const kept = repos.filter((r) => r.repository_id !== repo.repository_id);
+      setRepos(kept);
+      setSelectedId((current) => (current === repo.repository_id ? (kept[0]?.repository_id ?? null) : current));
+      const remaining = (await refreshRepos(true)) ?? kept;
       await refreshHealth();
       if (remaining.length === 0) {
         setScreen("hero");
@@ -831,6 +853,20 @@ export function App() {
           </button>
         </form>
 
+        {listStatus === "loading" && (
+          <div role="status" className="row-wrap muted small">
+            <LoaderCircle size={14} className="spin" />{" "}
+            {repos.length ? "Refreshing repositories…" : "Loading repositories…"}
+          </div>
+        )}
+        {listStatus === "failed" && (
+          <div role="status" className="between-wrap muted small">
+            <span>{repos.length ? "Showing the last available list." : "Couldn’t load repositories."}</span>
+            <button type="button" className="subtle-btn small" onClick={() => void refreshRepos()}>
+              <RefreshIcon size={14} /> Retry
+            </button>
+          </div>
+        )}
         {repos.length > 0 && (
           <div className="stack-xs drawer-list">
             <span className="field-label">Indexed &amp; Recent ({repos.length})</span>
@@ -952,11 +988,7 @@ export function App() {
           <p>Map dependencies, explore code, and ask questions about your repository.</p>
           <form onSubmit={handleSubmitRepo}>
             <div ref={entry} className="lens entry">
-              {local ? (
-                <FolderOpen size={23} />
-              ) : (
-                <GithubMark size={25} />
-              )}
+              {local ? <FolderOpen size={23} /> : <GithubMark size={25} />}
               <input
                 key={addMode}
                 aria-label={local ? "Local repository path" : "GitHub repository URL"}

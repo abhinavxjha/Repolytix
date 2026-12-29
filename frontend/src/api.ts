@@ -209,6 +209,8 @@ function buildHeaders(llm?: UserLLMSettings | null): HeadersInit {
   return headers;
 }
 
+class TransientApiError extends Error {}
+
 async function request(path: string, options: RequestInit): Promise<Response> {
   let res: Response;
   try {
@@ -226,11 +228,14 @@ async function request(path: string, options: RequestInit): Promise<Response> {
     });
   } catch (e) {
     if (e instanceof DOMException && e.name === "TimeoutError") {
-      throw new Error("Request timed out. Check Repositories before retrying an analysis.");
+      throw new TransientApiError("Request timed out. Check Repositories before retrying an analysis.");
     }
-    throw new Error("Could not reach the Repolytix API. Check your connection and try again.");
+    throw new TransientApiError("Could not reach the Repolytix API. Check your connection and try again.");
   }
   if (!res.ok) {
+    if ([502, 503, 504].includes(res.status) && !options.method) {
+      throw new TransientApiError("The analysis service is temporarily unavailable.");
+    }
     const body = await res.json().catch(() => null);
     const detail = body?.detail;
     if (Array.isArray(detail)) throw new Error(detail.map((item) => item.msg).join(" · "));
@@ -275,10 +280,20 @@ export const api = {
 
   getLLMProviders: () => requestJson<LLMProvidersPayload>("/api/v1/llm/providers", {}),
 
-  listRepositories: () =>
-    requestJson<{ repositories: RepositoryRecord[]; active_jobs?: JobRecord[] }>("/api/v1/repositories", {
-      headers: buildHeaders(),
-    }),
+  async listRepositories() {
+    // A plain GET avoids an extra CORS preflight while the hosted API starts.
+    const load = (timeout: number) =>
+      requestJson<{ repositories: RepositoryRecord[]; active_jobs?: JobRecord[] }>("/api/v1/repositories", {
+        signal: AbortSignal.timeout(timeout),
+      });
+    try {
+      return await load(20000);
+    } catch (error) {
+      if (!(error instanceof TransientApiError) || !navigator.onLine) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      return load(60000);
+    }
+  },
 
   submitRepository: (url: string) =>
     requestJson<{ repository: RepositoryRecord; job: JobRecord | null }>("/api/v1/repositories", {
