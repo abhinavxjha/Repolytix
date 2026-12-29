@@ -1010,3 +1010,101 @@ body:has(.expanded.graph-canvas-wrap) {
     contain-intrinsic-block-size: auto 40px;
   }
 }
+
+.creator-credit {
+  position: relative;
+  align-self: center;
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  max-width: 100%;
+  padding: 3px 5px 3px 16px;
+  border-radius: 99px;
+  border: 1px solid var(--rim);
+  background:
+    radial-gradient(ellipse 54% 45% at 22% 0%, #ffffff54, transparent),
+    linear-gradient(155deg, #ffffff20, transparent 44%, #ffffff0a 78%, #ffffff25),
+    var(--surface);
+  -webkit-backdrop-filter: blur(12px) saturate(155%);
+  backdrop-filter: blur(12px) saturate(155%);
+  box-shadow:
+    inset 0 1px 1px #ffffff80,
+    inset 1px 0 3px #ffffff30,
+    inset -1px -1px 2px #ffffff32,
+    inset 0 -3px 6px #10234812,
+    0 5px 16px #0b14251a;
+  font-size: 12px;
+  letter-spacing: -0.015em;
+  color: var(--text-muted);
+}
+[data-theme="light"] .creator-credit {
+  color: #414958;
+}
+.creator-credit::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset: 0;
+  border-radius: inherit;
+  background: radial-gradient(ellipse 28% 8px at 50% 0%, #ffffff80, transparent);
+  opacity: 0;
+  transition: opacity 0.24s;
+}
+.creator-credit:is(:hover, :focus-within)::before {
+  opacity: 1;
+}
+.landing > .creator-credit {
+  position: absolute;
+  bottom: max(14px, env(safe-area-inset-bottom));
+  justify-self: center;
+}
+.creator-credit > span {
+  border-right: 1px solid var(--border-strong);
+  padding-right: 13px;
+  margin-right: 4px;
+}
+.creator-credit strong {
+  color: var(--text);
+  font-weight: 620;
+}
+.creator-credit a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 32px;
+  padding: 0 10px;
+  gap: 5px;
+  border-radius: 99px;
+  text-decoration: none;
+  color: inherit;
+  font-weight: 550;
+  transition:
+    background-color 0.2s,
+    color 0.2s;
+}
+.creator-credit a:is(:hover, :focus-visible) {
+  color: var(--text);
+  background-color: var(--glass-hover);
+}
+.creator-credit .lucide-globe {
+  display: none;
+}
+.creator-credit .lucide-arrow-up-right {
+  transition: transform 0.2s;
+}
+.creator-credit a:is(:hover, :focus-visible) .lucide-arrow-up-right {
+  transform: translate(1px, -1px);
+}
+@media (max-width: 520px), (min-width: 900px) and (max-width: 1059px) {
+  .creator-credit a span,
+  .creator-credit .lucide-arrow-up-right {
+    display: none;
+  }
+  .creator-credit a {
+    min-height: 38px;
+    min-width: 40px;
+  }
+  .creator-credit .lucide-globe {
+    display: block;
+  }
+}

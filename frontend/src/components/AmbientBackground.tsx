@@ -79,6 +79,8 @@ export const AmbientBackground = memo(function AmbientBackground({ subtle }: { s
               ];
           if (i === 3 && !compact) points.pop();
           return points.map(([cx, cy], j) => {
+            // Leave the creator credit clear of partial commit markers.
+            if (!subtle && Math.abs(cx - w / 2) < 184 && cy > h - 67) return null;
             const hot = i === 2;
             const size = compact ? 6 : hot ? 12 : 8;
             return (
