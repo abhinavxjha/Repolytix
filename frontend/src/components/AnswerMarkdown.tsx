@@ -13,22 +13,25 @@ interface Props {
   onOpen: (path: string, line?: number) => void;
 }
 
-function words(value: string) {
-  return value.match(/\s*\S+\s*|\s+/g)?.map((token, i) => (
-    <span key={i} data-word="">
-      {token}
-    </span>
-  ));
-}
-
-function tokens(children: ReactNode) {
-  return Children.map(children, (child) => (typeof child === "string" ? words(child) : child));
-}
-
 export const AnswerMarkdown = memo(function AnswerMarkdown({ text, nodes, onOpen, receivedAt, streaming }: Props) {
   const files = useMemo(() => new Set(nodes.map((node) => node.file_path).filter(Boolean)), [nodes]);
 
+  // Completed streams and old messages only need ordinary text nodes.
+  const animateWords = streaming || !!receivedAt;
   const components = useMemo<Components>(() => {
+    function words(value: string) {
+      if (!animateWords) return value;
+      return value.match(/\s*\S+\s*|\s+/g)?.map((token, i) => (
+        <span key={i} data-word="">
+          {token}
+        </span>
+      ));
+    }
+
+    function tokens(children: ReactNode) {
+      return Children.map(children, (child) => (typeof child === "string" ? words(child) : child));
+    }
+
     // Only link known repository paths in prose. Leave examples and code blocks literal.
     function withSources(children: ReactNode) {
       return Children.map(children, (child) => {
@@ -99,7 +102,7 @@ export const AnswerMarkdown = memo(function AnswerMarkdown({ text, nodes, onOpen
         ),
       img: ({ alt }) => <>{alt}</>,
     };
-  }, [files, onOpen]);
+  }, [files, onOpen, animateWords]);
   return (
     <AnswerFrame text={text} receivedAt={receivedAt} streaming={streaming}>
       <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>

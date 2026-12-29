@@ -67,10 +67,12 @@ export function AnswerFrame({
     let frame = 0;
     const started = receivedAt;
     function reveal() {
-      const follow = list && list.scrollHeight - list.scrollTop - list.clientHeight < 48;
       const end = Math.min(words.length, Math.floor((Date.now() - started) / interval) + 1);
-      for (; shown < end; shown++) words[shown].classList.add("revealed");
-      if (follow && list) list.scrollTop = list.scrollHeight;
+      if (shown < end) {
+        const follow = list && list.scrollHeight - list.scrollTop - list.clientHeight < 48;
+        for (; shown < end; shown++) words[shown].classList.add("revealed");
+        if (follow && list) list.scrollTop = list.scrollHeight;
+      }
       if (Date.now() - started >= words.length * interval + 180) setPlaying(false);
       else frame = requestAnimationFrame(reveal);
     }

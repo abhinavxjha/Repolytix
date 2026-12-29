@@ -358,7 +358,19 @@ export const api = {
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let pending = "",
       answer = "";
-    let frame = 0;
+    // Show the first delta at once. Coalesce bursts so long Markdown answers
+    // aren't parsed again for every token on high refresh-rate displays.
+    let frame = 0,
+      lastPaint = -Infinity;
+    function publish(now: number) {
+      if (now - lastPaint < 48) {
+        frame = requestAnimationFrame(publish);
+        return;
+      }
+      lastPaint = now;
+      frame = 0;
+      onProgress(answer);
+    }
     try {
       while (true) {
         const { value, done } = await reader.read();
@@ -373,11 +385,7 @@ export const api = {
           if (event.type !== "delta" || typeof event.text !== "string")
             throw new Error("Invalid response stream.");
           answer += event.text;
-          if (!frame)
-            frame = requestAnimationFrame(() => {
-              frame = 0;
-              onProgress(answer);
-            });
+          if (!frame) frame = requestAnimationFrame(publish);
         }
       }
     } catch (error) {

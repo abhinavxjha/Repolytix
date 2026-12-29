@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { memo, useMemo, useState } from "react";
 import { GraphCanvas } from "./GraphCanvas";
 import { GraphPayload } from "../api";
 import { SearchIcon } from "./Icons";
@@ -8,7 +8,7 @@ interface Props {
   onInspectRelationships?: (nodeId: string) => void;
 }
 
-export function DependencyGraphView({ data, onInspectRelationships }: Props) {
+export const DependencyGraphView = memo(function DependencyGraphView({ data, onInspectRelationships }: Props) {
   const [viewMode, setViewMode] = useState<"graph" | "edges">("graph");
   const [showStdlib, setShowStdlib] = useState(false);
   const [showExternal, setShowExternal] = useState(true);
@@ -324,4 +324,4 @@ export function DependencyGraphView({ data, onInspectRelationships }: Props) {
       )}
     </div>
   );
-}
+});

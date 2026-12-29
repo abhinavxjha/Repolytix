@@ -671,10 +671,10 @@ export function App() {
     }
   }
 
-  function jumpToRelationships(nodeId: string) {
+  const jumpToRelationships = React.useCallback((nodeId: string) => {
     setRelationshipTarget(nodeId);
     setTab("relationships");
-  }
+  }, []);
 
   const jumpToCode = React.useCallback(function jumpToCode(filePath: string, line?: number, chunk?: string) {
     setTargetLine(line);
@@ -901,6 +901,8 @@ export function App() {
     </div>
   ) : null;
 
+  const tilt = React.useRef<HTMLDivElement>(null);
+  const entry = React.useRef<HTMLDivElement>(null);
   if (screen === "hero") {
     const local = addMode === "local";
     return (
@@ -910,14 +912,14 @@ export function App() {
           if (event.pointerType !== "mouse") return;
           const x = event.clientX / window.innerWidth - 0.5;
           const y = event.clientY / window.innerHeight - 0.5;
-          const style = event.currentTarget.style;
-          style.setProperty("--tilt-x", `${-y * 22}deg`);
-          style.setProperty("--tilt-y", `${x * 28}deg`);
-          style.setProperty("--reflection", `${50 + x * 115}%`);
+          tilt.current?.style.setProperty("--tilt-x", `${-y * 22}deg`);
+          tilt.current?.style.setProperty("--tilt-y", `${x * 28}deg`);
+          entry.current?.style.setProperty("--reflection", `${50 + x * 115}%`);
         }}
-        onPointerLeave={(event) => {
-          for (const name of ["--tilt-x", "--tilt-y", "--reflection"])
-            event.currentTarget.style.removeProperty(name);
+        onPointerLeave={() => {
+          tilt.current?.style.removeProperty("--tilt-x");
+          tilt.current?.style.removeProperty("--tilt-y");
+          entry.current?.style.removeProperty("--reflection");
         }}
       >
         <AmbientBackground />
@@ -941,14 +943,14 @@ export function App() {
         </header>
         <main className="intro">
           <div className="signature">
-            <div className="tilt">
+            <div ref={tilt} className="tilt">
               <BrandGlyph size={128} />
             </div>
           </div>
           <h1>Repolytix</h1>
           <p>Map dependencies, explore code, and ask questions about your repository.</p>
           <form onSubmit={handleSubmitRepo}>
-            <div className="lens entry">
+            <div ref={entry} className="lens entry">
               {local ? (
                 <FolderOpen size={23} />
               ) : (
@@ -1022,7 +1024,7 @@ export function App() {
   if (screen === "not_found" || !selectedRepo) {
     return (
       <div className="workspace-page">
-        <AmbientBackground theme={theme} subtle />
+        <AmbientBackground subtle />
         <main className="centered-shell">
           <div className="hero-corners static-strip no-print">
             <button type="button" className="brand-inline" onClick={() => setScreen("hero")}>
@@ -1061,7 +1063,7 @@ export function App() {
   // ============================================================
   return (
     <div className="workspace-page">
-      <AmbientBackground theme={theme} subtle />
+      <AmbientBackground subtle />
 
       {toastBanner}
       <div className="centered-shell">

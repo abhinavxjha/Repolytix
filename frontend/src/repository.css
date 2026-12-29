@@ -82,14 +82,34 @@
     inset 0 1px 3px #fff8;
 }
 .packet {
-  stroke: var(--signal);
-  stroke-width: 4;
-  stroke-dasharray: 2 98;
-  stroke-linecap: round;
+  display: none;
+  position: absolute;
+  top: 0;
+  left: 0;
+  height: 4px;
+  background: var(--signal);
+  border-radius: 4px;
+}
+@keyframes travel {
+  from {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  14%,
+  86% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 0;
+  }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .packet {
-    animation: send 10s linear infinite;
+  @supports (offset-path: path("M0 0 L1 1")) {
+    .packet {
+      display: block;
+      animation: travel 10s linear infinite;
+    }
   }
   .terminal {
     transform-box: fill-box;
@@ -153,7 +173,11 @@
   gap: 18px;
 }
 .workspace-page .glass-panel {
+  /* A tinted surface avoids resampling the fixed backdrop as panels scroll. */
   background: var(--veil);
+  background: linear-gradient(var(--veil), var(--veil)), color-mix(in srgb, var(--paper) 90%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
   border-color: var(--rim);
   box-shadow: var(--panel-shadow);
   min-width: 0;
@@ -219,7 +243,7 @@
     inset 0 -2px 4px #2636591c,
     0 5px 18px #202e490d,
     0 1px 4px #14224113;
-  backdrop-filter: blur(30px) saturate(160%);
+  backdrop-filter: blur(14px) saturate(145%);
   isolation: isolate;
   overflow: visible;
 }
@@ -619,7 +643,8 @@
   padding: 0;
   background:
     radial-gradient(var(--mesh) 1px, transparent 1.4px) center/17px 17px,
-    var(--veil);
+    linear-gradient(var(--veil), var(--veil)),
+    var(--paper);
 }
 .graph-canvas-wrap .graph-svg {
   width: 100%;
@@ -963,5 +988,25 @@ body:has(.expanded.graph-canvas-wrap) {
 @media (max-width: 380px) {
   .camera button {
     padding: 0 7px;
+  }
+}
+
+/* Hovering a label should not rebuild the whole dependency network. */
+.graph-node:not(:hover, :focus) :is(.hover-only, .full-name),
+.graph-node:is(:hover, :focus) .short-name {
+  display: none;
+}
+.graph-svg.offscreen .traffic {
+  animation-play-state: paused;
+}
+@media screen {
+  .workspace-page .edge-row {
+    flex-shrink: 0;
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 25px;
+  }
+  .workspace-page .module-list-row {
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto 40px;
   }
 }

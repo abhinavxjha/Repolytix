@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, useMemo } from "react";
+import { memo, useLayoutEffect, useRef, useState, useMemo } from "react";
 import { select } from "d3-selection";
 import "d3-transition";
 import { zoom, zoomIdentity, ZoomBehavior } from "d3-zoom";
@@ -100,6 +100,14 @@ function Camera({
     return () => window.removeEventListener("keydown", close);
   }, [expanded]);
   const [paused, setPaused] = useState(false);
+  useLayoutEffect(() => {
+    const element = canvas.current!;
+    const observer = new IntersectionObserver(([entry]) => {
+      element.classList.toggle("offscreen", !entry.isIntersecting);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const svg = select(canvas.current!);
     const handler = zoom<SVGSVGElement, unknown>()
@@ -204,6 +212,77 @@ function Camera({
   );
 }
 
+// Preserve unchanged paths during a drag. Only incident edges need new geometry.
+const Connection = memo(function Connection({
+  e,
+  i,
+  a,
+  b,
+  focus,
+  selected,
+  animate,
+}: {
+  e: GraphEdge;
+  i: number;
+  a: Point;
+  b: Point;
+  focus: string | null;
+  selected: string | null;
+  animate: boolean;
+}) {
+  const active = !selected || e.source_id === selected || e.target_id === selected;
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const angle = Math.atan2(dy, dx);
+  // Dock on the top/bottom when cards are dragged into the same column.
+  const vertical = focus && Math.abs(dx) < 224 && Math.abs(dy) > 40;
+  const ox = focus ? (vertical ? 0 : Math.sign(dx) * 112) : Math.cos(angle) * 12;
+  const oy = focus ? (vertical ? Math.sign(dy) * 20 : 0) : Math.sin(angle) * 12;
+  const x = a.x + ox,
+    y = a.y + oy,
+    tx = b.x - ox,
+    ty = b.y - oy;
+  const mid = (x + tx) / 2,
+    midY = (y + ty) / 2;
+  const offset = tx > x ? 7 : -7;
+  const d =
+    a === b
+      ? `M${a.x - 10} ${a.y - (focus ? 20 : 5)}c-32 -60 52 -60 20 0`
+      : vertical
+        ? `M${x} ${y} C${x + 7 * Math.sign(dy)} ${midY},${tx + 7 * Math.sign(dy)} ${midY},${tx} ${ty}`
+        : focus
+          ? `M${x} ${y} C${mid} ${y + offset},${mid} ${ty + offset},${tx} ${ty}`
+          : `M${x} ${y} Q${mid - 15 * Math.sin(angle)} ${midY + 15 * Math.cos(angle)} ${tx} ${ty}`;
+  const color =
+    selected && active ? (e.target_id === selected ? "var(--signal)" : "var(--success)") : "var(--indigo)";
+  return (
+    <g
+      fill="none"
+      opacity={active ? 1 : 0.055}
+      className={selected && active ? "connection traced" : "connection"}
+    >
+      <path
+        d={d}
+        stroke={color}
+        strokeWidth={selected && active ? 3 : 1.6}
+        opacity={selected && active ? 0.85 : 0.32}
+        markerEnd="url(#tip)"
+      />
+      {active && (selected || animate) && (
+        <path
+          className="traffic"
+          pathLength={100}
+          d={d}
+          stroke={color}
+          strokeWidth={focus ? 4 : 3}
+          strokeLinecap="round"
+          style={{ animationDelay: -i * 0.37 + "s" }}
+        />
+      )}
+    </g>
+  );
+});
+
 export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: Props) {
   const {
     points: initial,
@@ -214,6 +293,16 @@ export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: P
   const [positions, setPositions] = useState(new Map<string, Coordinates>());
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
+  const frame = useRef(0);
+  const pending = useRef<Coordinates | null>(null);
+  useLayoutEffect(
+    () => () => {
+      cancelAnimationFrame(frame.current);
+      frame.current = 0;
+      pending.current = null;
+    },
+    [focus],
+  );
   const [dragging, setDragging] = useState<string | null>(null);
 
   // Keep manual placements separate for the network and each focused module.
@@ -264,10 +353,20 @@ export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: P
       setDragging(gesture.id);
     }
     const cursor = graphPosition(event);
-    if (cursor) move(gesture.id, cursor.x - gesture.offset.x, cursor.y - gesture.offset.y);
+    if (!cursor) return;
+    pending.current = { x: cursor.x - gesture.offset.x, y: cursor.y - gesture.offset.y };
+    if (!frame.current) frame.current = requestAnimationFrame(flushMove);
+  }
+  function flushMove() {
+    const point = pending.current;
+    if (point && drag.current) move(drag.current.id, point.x, point.y);
+    pending.current = null;
+    frame.current = 0;
   }
   function finish(event: React.PointerEvent<SVGGElement>) {
     if (drag.current?.pointer !== event.pointerId) return;
+    cancelAnimationFrame(frame.current);
+    flushMove();
     drag.current = null;
     setDragging(null);
   }
@@ -277,7 +376,7 @@ export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: P
       connected.add(e.source_id);
       connected.add(e.target_id);
     }
-  const [hover, setHover] = useState<string | null>(null);
+
   if (!points.size)
     return <div className="glass-panel empty-inline tall">No matches. Try clearing the filters.</div>;
   return (
@@ -286,57 +385,17 @@ export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: P
         const a = points.get(e.source_id),
           b = points.get(e.target_id);
         if (!a || !b) return null;
-        const active = !selected || e.source_id === selected || e.target_id === selected;
-        const dx = b.x - a.x,
-          dy = b.y - a.y;
-        const angle = Math.atan2(dy, dx);
-        // Dock on the top/bottom when cards are dragged into the same column.
-        const vertical = focus && Math.abs(dx) < 224 && Math.abs(dy) > 40;
-        const ox = focus ? (vertical ? 0 : Math.sign(dx) * 112) : Math.cos(angle) * 12;
-        const oy = focus ? (vertical ? Math.sign(dy) * 20 : 0) : Math.sin(angle) * 12;
-        const x = a.x + ox,
-          y = a.y + oy,
-          tx = b.x - ox,
-          ty = b.y - oy;
-        const mid = (x + tx) / 2,
-          midY = (y + ty) / 2;
-        const offset = tx > x ? 7 : -7;
-        const d =
-          a === b
-            ? `M${a.x - 10} ${a.y - (focus ? 20 : 5)}c-32 -60 52 -60 20 0`
-            : vertical
-              ? `M${x} ${y} C${x + 7 * Math.sign(dy)} ${midY},${tx + 7 * Math.sign(dy)} ${midY},${tx} ${ty}`
-              : focus
-                ? `M${x} ${y} C${mid} ${y + offset},${mid} ${ty + offset},${tx} ${ty}`
-                : `M${x} ${y} Q${mid - 15 * Math.sin(angle)} ${midY + 15 * Math.cos(angle)} ${tx} ${ty}`;
-        const color =
-          selected && active ? (e.target_id === selected ? "var(--signal)" : "var(--success)") : "var(--indigo)";
         return (
-          <g
+          <Connection
             key={e.source_id + ":" + e.target_id + i}
-            fill="none"
-            opacity={active ? 1 : 0.055}
-            className={selected && active ? "connection traced" : "connection"}
-          >
-            <path
-              d={d}
-              stroke={color}
-              strokeWidth={selected && active ? 3 : 1.6}
-              opacity={selected && active ? 0.85 : 0.32}
-              markerEnd="url(#tip)"
-            />
-            {active && (selected || i % Math.ceil(links.length / 30) === 0) && (
-              <path
-                className="traffic"
-                pathLength={100}
-                d={d}
-                stroke={color}
-                strokeWidth={focus ? 4 : 3}
-                strokeLinecap="round"
-                style={{ animationDelay: -i * 0.37 + "s" }}
-              />
-            )}
-          </g>
+            e={e}
+            i={i}
+            a={a}
+            b={b}
+            focus={focus}
+            selected={selected}
+            animate={i % Math.ceil(links.length / 30) === 0}
+          />
         );
       })}
       {Array.from(points, ([id, { node, x, y }], i) => {
@@ -372,10 +431,6 @@ export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: P
               if (!event.detail || !suppressClick.current) toggle();
               suppressClick.current = false;
             }}
-            onPointerEnter={() => setHover(id)}
-            onPointerLeave={() => setHover(null)}
-            onFocus={() => setHover(id)}
-            onBlur={() => setHover(null)}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 choose(null);
@@ -433,19 +488,34 @@ export function GraphCanvas({ nodes, edges, cycles, focus, selected, choose }: P
                 stroke={active ? "var(--rim)" : "var(--paper)"}
                 strokeWidth="2"
               />
-              {(focus || points.size <= 65 || active || id === hover || connected.has(id)) && (
-                <text
-                  className={focus ? "vertex-name" : "node-label"}
-                  x={focus ? -80 : 0}
-                  y={focus ? 5 : 26}
-                  textAnchor={focus ? "start" : "middle"}
-                  fill={active && focus ? "var(--primary-fg)" : "var(--text)"}
-                >
-                  {name.length > (focus ? 18 : 14) && (focus || hover !== id)
-                    ? "…" + name.slice(focus ? -17 : -13)
-                    : name}
-                </text>
-              )}
+              <text
+                className={
+                  focus
+                    ? "vertex-name"
+                    : points.size > 65 && !active && !connected.has(id)
+                      ? "node-label hover-only"
+                      : "node-label"
+                }
+                x={focus ? -80 : 0}
+                y={focus ? 5 : 26}
+                textAnchor={focus ? "start" : "middle"}
+                fill={active && focus ? "var(--primary-fg)" : "var(--text)"}
+              >
+                {focus ? (
+                  name.length > 18 ? (
+                    "…" + name.slice(-17)
+                  ) : (
+                    name
+                  )
+                ) : name.length > 14 ? (
+                  <>
+                    <tspan className="short-name">{"…" + name.slice(-13)}</tspan>
+                    <tspan className="full-name">{name}</tspan>
+                  </>
+                ) : (
+                  name
+                )}
+              </text>
             </g>
           </g>
         );

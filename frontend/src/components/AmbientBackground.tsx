@@ -1,8 +1,8 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState } from "react";
 import { GitBranch, GitCommitHorizontal, GitMerge } from "lucide-react";
 
 // Decorative commit lanes. Positions are in CSS pixels so terminals stay round on every screen.
-export function AmbientBackground({ subtle }: { theme?: string; subtle?: boolean }) {
+export const AmbientBackground = memo(function AmbientBackground({ subtle }: { subtle?: boolean }) {
   const host = useRef<HTMLDivElement>(null);
   const [{ w, h }, setSize] = useState({ w: 1440, h: 900 });
   useLayoutEffect(() => {
@@ -56,9 +56,6 @@ export function AmbientBackground({ subtle }: { theme?: string; subtle?: boolean
           <g key={i} fill="none" className="lane">
             <path d={d} stroke="var(--rail-light)" strokeWidth="5" transform="translate(1 2)" />
             <path d={d} stroke={i === 2 ? "var(--signal)" : "var(--rail)"} strokeWidth={i === 2 ? 3 : 2} />
-            {(i === 2 || i === 0 || i === 4) && (
-              <path d={d} className="packet" pathLength="100" style={{ animationDelay: -i * 2.1 + "s" }} />
-            )}
           </g>
         ))}
         {!compact && (
@@ -95,6 +92,19 @@ export function AmbientBackground({ subtle }: { theme?: string; subtle?: boolean
           });
         })}
       </svg>
+      {/* Move three small highlights instead of repainting full-screen SVG strokes. */}
+      {!subtle &&
+        [0, 2, 4].map((i) => (
+          <span
+            key={i}
+            className="packet"
+            style={{
+              offsetPath: `path("${lanes[i].d}")`,
+              animationDelay: -i * 2.1 + "s",
+              width: Math.min(48, w * 0.03),
+            }}
+          />
+        ))}
       {!compact &&
         !subtle &&
         labels.map(({ x, y, label, Icon }, i) => (
@@ -105,4 +115,4 @@ export function AmbientBackground({ subtle }: { theme?: string; subtle?: boolean
         ))}
     </div>
   );
-}
+});
