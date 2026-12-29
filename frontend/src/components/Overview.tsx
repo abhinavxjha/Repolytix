@@ -20,13 +20,26 @@ interface Props {
   open: (view: "structure" | "graph" | "code" | "chat" | "report") => void;
   inspect: (node: string) => void;
   code: (path: string, line?: number) => void;
+  receivedAt?: number;
   summary: string | null;
   generate: () => void;
   busy: boolean;
   ready: boolean;
 }
 
-export function Overview({ graph, info, chunks, open, inspect, code, summary, generate, busy, ready }: Props) {
+export function Overview({
+  graph,
+  info,
+  chunks,
+  open,
+  inspect,
+  code,
+  summary,
+  receivedAt,
+  generate,
+  busy,
+  ready,
+}: Props) {
   const stats = graph.statistics;
   const missing = graph.unresolved_imports ?? [];
   const cycles = graph.cyclic_components;
@@ -198,7 +211,15 @@ export function Overview({ graph, info, chunks, open, inspect, code, summary, ge
             {busy ? "Reading code…" : summary ? "Regenerate" : ready ? "Generate summary" : "Connect AI"}
           </button>
         </div>
-        {summary && <AnswerMarkdown text={summary} nodes={info.internalNodes} onOpen={code} />}
+        {summary && (
+          <AnswerMarkdown
+            key={receivedAt}
+            receivedAt={receivedAt}
+            text={summary}
+            nodes={info.internalNodes}
+            onOpen={code}
+          />
+        )}
       </section>
       <section className="glass-panel">
         <h2>Analysis scope</h2>

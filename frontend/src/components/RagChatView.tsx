@@ -8,6 +8,7 @@ export interface ChatMessage {
   role: "user" | "assistant";
   content: string;
   response?: RAGResponse;
+  receivedAt?: number;
 }
 
 const STARTER_PROMPTS = [
@@ -89,9 +90,7 @@ export function RagChatView({
               <SparkleIcon size={13} /> Source citations
             </div>
             <h3>Ask anything about {repoName}</h3>
-            <p className="muted small">
-              Choose a question or write your own. Shift + Enter adds a new line.
-            </p>
+            <p className="muted small">Choose a question or write your own. Shift + Enter adds a new line.</p>
             <div className="starter-grid">
               {STARTER_PROMPTS.map((p) => (
                 <button key={p} type="button" className="starter-card" onClick={() => onSend(p)}>
@@ -125,7 +124,12 @@ export function RagChatView({
                 )}
 
                 {m.role === "assistant" ? (
-                  <AnswerMarkdown text={m.content} nodes={nodes} onOpen={onOpenCitation} />
+                  <AnswerMarkdown
+                    receivedAt={m.receivedAt}
+                    text={m.content}
+                    nodes={nodes}
+                    onOpen={onOpenCitation}
+                  />
                 ) : (
                   <pre className="chat-text">{m.content}</pre>
                 )}

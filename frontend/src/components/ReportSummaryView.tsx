@@ -7,6 +7,7 @@ interface Props {
   graph: GraphPayload | null;
   insights: RepoInsights;
   onOpenCitation: (path: string, line?: number) => void;
+  receivedAt?: number;
   aiSummary: string | null;
   generatingSummary: boolean;
   llmReady: boolean;
@@ -18,6 +19,7 @@ export function ReportSummaryView({
   graph,
   insights,
   aiSummary,
+  receivedAt,
   onOpenCitation,
   generatingSummary,
   llmReady,
@@ -122,7 +124,13 @@ export function ReportSummaryView({
         {aiSummary && (
           <section className="report-section">
             <h4>AI-Generated Architectural Summary</h4>
-            <AnswerMarkdown text={aiSummary} nodes={insights.internalNodes} onOpen={onOpenCitation} />
+            <AnswerMarkdown
+              key={receivedAt}
+              receivedAt={receivedAt}
+              text={aiSummary}
+              nodes={insights.internalNodes}
+              onOpen={onOpenCitation}
+            />
           </section>
         )}
 

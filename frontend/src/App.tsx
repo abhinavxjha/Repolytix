@@ -250,7 +250,7 @@ export function App() {
   const [question, setQuestion] = useState("");
   const [asking, setAsking] = useRepositoryBusy(selectedId);
 
-  const [summaryByRepo, setSummaryByRepo] = useState<Record<string, string>>({});
+  const [summaryByRepo, setSummaryByRepo] = useState<Record<string, { text: string; receivedAt: number }>>({});
   const [generatingSummary, setGeneratingSummary] = useRepositoryBusy(selectedId);
 
   const [relationshipTarget, setRelationshipTarget] = useState<string | null>(null);
@@ -429,7 +429,7 @@ export function App() {
             return;
           }
           if (job.status === "succeeded") {
-            setSummaryByRepo((prev) => ({ ...prev, [repoId]: "" }));
+            setSummaryByRepo((prev) => ({ ...prev, [repoId]: { text: "", receivedAt: 0 } }));
             setGraphByRepo((prev) => {
               const copy = { ...prev };
               delete copy[repoId];
@@ -616,6 +616,7 @@ export function App() {
         role: "assistant",
         content: resp.answer,
         response: resp,
+        receivedAt: Date.now(),
       };
       setChatByRepo((prev) => ({
         ...prev,
@@ -647,7 +648,8 @@ export function App() {
         crypto.randomUUID(),
         llmSettings,
       );
-      setSummaryByRepo((prev) => ({ ...prev, [selectedId]: resp.answer }));
+      const summary = { text: resp.answer, receivedAt: Date.now() };
+      setSummaryByRepo((prev) => ({ ...prev, [selectedId]: summary }));
       notify("ok", "AI summary generated.");
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Could not generate AI summary");
@@ -661,12 +663,12 @@ export function App() {
     setTab("relationships");
   }
 
-  function jumpToCode(filePath: string, line?: number, chunk?: string) {
+  const jumpToCode = React.useCallback(function jumpToCode(filePath: string, line?: number, chunk?: string) {
     setTargetLine(line);
     setTargetChunk(chunk);
     setCodePathSeed(filePath);
     setTab("code");
-  }
+  }, []);
 
   function jumpToRag(prompt: string) {
     setTab("chat");
@@ -1249,7 +1251,8 @@ export function App() {
                 }}
                 inspect={jumpToRelationships}
                 code={jumpToCode}
-                summary={activeSummary}
+                summary={activeSummary?.text || null}
+                receivedAt={activeSummary?.receivedAt}
                 generate={() => void generateAiSummary()}
                 busy={generatingSummary}
                 ready={llmReady}
@@ -1329,7 +1332,8 @@ export function App() {
                 repo={selectedRepo}
                 graph={activeGraph}
                 insights={insights}
-                aiSummary={activeSummary}
+                aiSummary={activeSummary?.text || null}
+                receivedAt={activeSummary?.receivedAt}
                 generatingSummary={generatingSummary}
                 llmReady={llmReady}
                 onGenerateSummary={() => void generateAiSummary()}

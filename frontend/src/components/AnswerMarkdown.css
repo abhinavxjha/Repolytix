@@ -122,3 +122,80 @@
     color: inherit;
   }
 }
+
+.answer-frame {
+  max-width: 100%;
+  min-width: 0;
+}
+.answer-tools {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0.4rem 0 0.65rem;
+}
+.answer-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  cursor: pointer;
+  background: var(--glass-subtle);
+  color: var(--text-muted);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 6px 10px;
+  transition:
+    color 0.18s,
+    background 0.18s,
+    transform 0.18s;
+}
+.answer-action:hover,
+.answer-action:focus-visible {
+  color: var(--text);
+  background: var(--glass-hover);
+}
+.answer-action:active {
+  transform: scale(0.96);
+}
+.answer-block {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--input-bg);
+  margin: 0.8em 0;
+  overflow: hidden;
+}
+.answer-block .answer-tools {
+  padding: 6px 8px;
+  margin: 0;
+  border-bottom: 1px solid var(--border);
+}
+.answer-block pre {
+  margin: 0;
+  background: transparent;
+  border: 0;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .revealing [data-word]:not(.revealed),
+  .revealing
+    :is(p, ul, ol, li, h1, h2, h3, h4, h5, h6, blockquote, .answer-block, .answer-table, code, tr):has(
+      [data-word]
+    ):not(:has(.revealed)) {
+    display: none;
+  }
+  .revealing .revealed {
+    animation: word-in 0.21s ease-out both;
+  }
+  @keyframes word-in {
+    from {
+      opacity: 0;
+      filter: blur(2px);
+    }
+    to {
+      opacity: 1;
+      filter: blur(0);
+    }
+  }
+}
