@@ -1,4 +1,7 @@
+import asyncio
 import importlib
+import json
+import threading
 from asyncio import to_thread
 from contextlib import asynccontextmanager
 from typing import Any, Callable
@@ -264,15 +267,59 @@ def create_fastapi_app(
         _check_rate_limit(request)
         payload = await _read_json(request)
         _strings(payload, "question", "session_id")
-        return await to_thread(
-            service.query_rag,
-            repository_id,
+        options = dict(
+            repository_id=repository_id,
             question=payload.get("question") or "",
             session_id=payload.get("session_id"),
             llm_api_key=request.headers.get("x-llm-api-key"),
             llm_provider=request.headers.get("x-llm-provider"),
             llm_model=request.headers.get("x-llm-model"),
             llm_base_url=request.headers.get("x-llm-base-url"),
+        )
+        if not _flag(payload, "stream", False):
+            return await to_thread(service.query_rag, **options)
+
+        async def events():
+            # The provider uses blocking HTTP. Forward its deltas to the ASGI loop
+            # without keeping a worker blocked waiting for the browser to read.
+            loop = asyncio.get_running_loop()
+            queue = asyncio.Queue()
+            disconnected = threading.Event()
+
+            def emit(text: str):
+                if disconnected.is_set():
+                    raise LLMProviderError("Client disconnected.")
+                loop.call_soon_threadsafe(queue.put_nowait, {"type": "delta", "text": text})
+
+            async def run():
+                try:
+                    result = await to_thread(service.query_rag, **options, on_token=emit)
+                    event = {"type": "done", "response": result}
+                except (APIError, RAGError, RetrievalError) as exc:
+                    event = {"type": "error", "detail": str(exc)}
+                except Exception:
+                    event = {"type": "error", "detail": "Generation failed. Please retry."}
+                await queue.put(event)
+
+            task = asyncio.create_task(run())
+            try:
+                while True:
+                    try:
+                        event = await asyncio.wait_for(queue.get(), timeout=12)
+                    except asyncio.TimeoutError:
+                        yield b"\n"  # Keep proxies alive during retrieval and model startup.
+                        continue
+                    yield (json.dumps(event, ensure_ascii=False) + "\n").encode("utf-8")
+                    if event["type"] != "delta":
+                        break
+            finally:
+                disconnected.set()
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+
+        return responses.StreamingResponse(
+            events(), media_type="application/x-ndjson",
+            headers={"Cache-Control": "no-store, no-transform", "X-Accel-Buffering": "no"},
         )
 
     return app

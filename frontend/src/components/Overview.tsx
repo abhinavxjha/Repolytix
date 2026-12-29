@@ -214,6 +214,7 @@ export function Overview({
         {summary && (
           <AnswerMarkdown
             key={receivedAt}
+            streaming={busy && receivedAt === 0}
             receivedAt={receivedAt}
             text={summary}
             nodes={info.internalNodes}

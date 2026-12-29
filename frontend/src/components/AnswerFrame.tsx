@@ -42,10 +42,12 @@ export function CodeBlock({ children }: { children?: ReactNode }) {
 export function AnswerFrame({
   text,
   receivedAt,
+  streaming,
   children,
 }: {
   text: string;
   receivedAt?: number;
+  streaming?: boolean;
   children: ReactNode;
 }) {
   const root = useRef<HTMLDivElement>(null);
@@ -82,8 +84,13 @@ export function AnswerFrame({
   }, [playing, receivedAt, children]);
 
   return (
-    <div className="answer-frame">
+    <div className={streaming ? "answer-frame live-answer" : "answer-frame"}>
       <div className="answer-tools no-print">
+        {streaming && (
+          <span className="answer-live">
+            <span className="pulse-dot" /> Generating…
+          </span>
+        )}
         {playing && (
           <button type="button" className="answer-action" onClick={() => setPlaying(false)}>
             <FastForward size={14} /> Show all
@@ -91,7 +98,11 @@ export function AnswerFrame({
         )}
         <CopyButton label="Copy response" read={() => text} />
       </div>
-      <div ref={root} className={playing ? "answer-markdown revealing" : "answer-markdown"} aria-busy={playing}>
+      <div
+        ref={root}
+        className={playing ? "answer-markdown revealing" : "answer-markdown"}
+        aria-busy={playing || !!streaming}
+      >
         {children}
       </div>
     </div>

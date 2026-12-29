@@ -59,11 +59,11 @@ export function ReportSummaryView({
               {generatingSummary ? "Generating…" : llmReady ? "Include AI Summary" : "Set up AI summary"}
             </button>
           )}
-          <button type="button" className="subtle-btn" onClick={downloadMarkdown}>
+          <button type="button" className="subtle-btn" disabled={generatingSummary} onClick={downloadMarkdown}>
             <FileDownIcon size={14} />
             Export Markdown
           </button>
-          <button type="button" className="primary-btn compact" onClick={downloadPdf}>
+          <button type="button" className="primary-btn compact" disabled={generatingSummary} onClick={downloadPdf}>
             <FileDownIcon size={14} />
             Print / Save PDF
           </button>
@@ -126,6 +126,7 @@ export function ReportSummaryView({
             <h4>AI-Generated Architectural Summary</h4>
             <AnswerMarkdown
               key={receivedAt}
+              streaming={generatingSummary && receivedAt === 0}
               receivedAt={receivedAt}
               text={aiSummary}
               nodes={insights.internalNodes}

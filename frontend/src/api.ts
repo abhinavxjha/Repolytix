@@ -209,7 +209,7 @@ function buildHeaders(llm?: UserLLMSettings | null): HeadersInit {
   return headers;
 }
 
-async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
+async function request(path: string, options: RequestInit): Promise<Response> {
   let res: Response;
   try {
     res = await fetch(apiUrl(path), {
@@ -258,6 +258,11 @@ async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
           : `Request failed (${res.status})`,
     );
   }
+  return res;
+}
+
+async function requestJson<T>(path: string, options: RequestInit): Promise<T> {
+  const res = await request(path, options);
   try {
     return (await res.json()) as T;
   } catch {
@@ -335,12 +340,55 @@ export const api = {
       }),
     }),
 
-  queryRag: (repoId: string, question: string, sessionId: string, llmSettings?: UserLLMSettings | null) =>
-    requestJson<RAGResponse>(`/api/v1/repositories/${encodeURIComponent(repoId)}/query`, {
+  queryRag: async (
+    repoId: string,
+    question: string,
+    sessionId: string,
+    llmSettings: UserLLMSettings | null,
+    onProgress: (answer: string) => void,
+  ): Promise<RAGResponse> => {
+    const res = await request(`/api/v1/repositories/${encodeURIComponent(repoId)}/query`, {
       method: "POST",
       headers: buildHeaders(llmSettings),
-      body: JSON.stringify({ question, session_id: sessionId }),
-    }),
+      body: JSON.stringify({ question, session_id: sessionId, stream: true }),
+    });
+    // An older backend can still return the complete JSON answer.
+    if (res.headers.get("content-type")?.includes("application/json")) return res.json();
+    if (!res.body) throw new Error("No response stream received.");
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let pending = "",
+      answer = "";
+    let frame = 0;
+    try {
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) throw new Error("The answer was interrupted. Please retry.");
+        const lines = (pending + value).split("\n");
+        pending = lines.pop() ?? "";
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          const event = JSON.parse(line);
+          if (event.type === "error") throw new Error(event.detail);
+          if (event.type === "done" && typeof event.response?.answer === "string") return event.response;
+          if (event.type !== "delta" || typeof event.text !== "string")
+            throw new Error("Invalid response stream.");
+          answer += event.text;
+          if (!frame)
+            frame = requestAnimationFrame(() => {
+              frame = 0;
+              onProgress(answer);
+            });
+        }
+      }
+    } catch (error) {
+      if (error instanceof SyntaxError || error instanceof TypeError || error instanceof DOMException)
+        throw new Error("The response stream was interrupted. Please retry.");
+      throw error;
+    } finally {
+      cancelAnimationFrame(frame);
+      void reader.cancel().catch(() => {});
+    }
+  },
 };
 
 // ============================================================

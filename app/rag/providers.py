@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from collections.abc import Callable
 import ipaddress
 import json
 import os
@@ -9,6 +11,7 @@ import urllib.request
 from typing import Protocol, Sequence, runtime_checkable
 from urllib.parse import urlsplit
 
+from app.rag.streaming import read_completion
 from app.rag.models import LLMMessage, LLMProviderError, LLMResponse, MessageRole
 
 
@@ -98,13 +101,14 @@ def _extract_http_error_detail(
     return detail
 
 
-def _post_json(
+@contextmanager
+def _open_response(
     url: str,
     payload: dict[str, object],
     headers: dict[str, str],
     timeout_seconds: float,
     provider_name: str,
-) -> dict:
+):
     body = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(
         url=url,
@@ -115,7 +119,7 @@ def _post_json(
 
     try:
         with urllib.request.urlopen(request, timeout=timeout_seconds) as response:
-            raw = response.read().decode("utf-8", errors="replace")
+            yield response
     except urllib.error.HTTPError as exc:
         detail = _extract_http_error_detail(exc, headers)
         suffix = f": {detail}" if detail else "."
@@ -135,6 +139,16 @@ def _post_json(
             f"{provider_name} network error: {exc}"
         ) from exc
 
+
+def _post_json(
+    url: str,
+    payload: dict[str, object],
+    headers: dict[str, str],
+    timeout_seconds: float,
+    provider_name: str,
+) -> dict:
+    with _open_response(url, payload, headers, timeout_seconds, provider_name) as response:
+        raw = response.read().decode("utf-8", errors="replace")
     try:
         decoded = json.loads(raw)
     except json.JSONDecodeError as exc:
@@ -203,12 +217,15 @@ class OpenAICompatibleLLMProvider:
     def model_name(self) -> str:
         return self._model_name
 
+    supports_streaming = True
+
     def generate(
         self,
         messages: Sequence[LLMMessage],
         *,
         temperature: float = 0.1,
         max_tokens: int = 800,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMResponse:
         if not messages:
             raise LLMProviderError("Cannot call LLM with empty message list.")
@@ -227,6 +244,11 @@ class OpenAICompatibleLLMProvider:
             "temperature": temperature,
             "max_tokens": max_tokens,
         }
+
+        if on_token is not None:
+            payload["stream"] = True
+            with _open_response(url, payload, headers, self._timeout_seconds, self.provider_name) as response:
+                return read_completion(response, "openai", self.provider_name, self.model_name, on_token)
 
         data = _post_json(
             url=url,
@@ -301,12 +323,15 @@ class OllamaLLMProvider:
     def model_name(self) -> str:
         return self._model_name
 
+    supports_streaming = True
+
     def generate(
         self,
         messages: Sequence[LLMMessage],
         *,
         temperature: float = 0.1,
         max_tokens: int = 800,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMResponse:
         if not messages:
             raise LLMProviderError("Cannot call Ollama with empty message list.")
@@ -325,10 +350,16 @@ class OllamaLLMProvider:
             },
         }
 
+        headers = {}
+        if on_token is not None:
+            payload["stream"] = True
+            with _open_response(url, payload, headers, self._timeout_seconds, self.provider_name) as response:
+                return read_completion(response, "ollama", self.provider_name, self.model_name, on_token)
+
         data = _post_json(
             url=url,
             payload=payload,
-            headers={},
+            headers=headers,
             timeout_seconds=self._timeout_seconds,
             provider_name="ollama",
         )
@@ -400,12 +431,15 @@ class GeminiLLMProvider:
     def model_name(self) -> str:
         return self._model_name
 
+    supports_streaming = True
+
     def generate(
         self,
         messages: Sequence[LLMMessage],
         *,
         temperature: float = 0.1,
         max_tokens: int = 800,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMResponse:
         if not messages:
             raise LLMProviderError("Cannot call Gemini with empty message list.")
@@ -437,10 +471,16 @@ class GeminiLLMProvider:
             }
 
         url = f"{self._base_url}/models/{self._model_name}:generateContent"
+        headers = {"x-goog-api-key": self._api_key}
+        if on_token is not None:
+            url = f"{self._base_url}/models/{self._model_name}:streamGenerateContent?alt=sse"
+            with _open_response(url, payload, headers, self._timeout_seconds, self.provider_name) as response:
+                return read_completion(response, "gemini", self.provider_name, self.model_name, on_token)
+
         data = _post_json(
             url=url,
             payload=payload,
-            headers={"x-goog-api-key": self._api_key},
+            headers=headers,
             timeout_seconds=self._timeout_seconds,
             provider_name="gemini",
         )
@@ -536,12 +576,15 @@ class AnthropicLLMProvider:
     def model_name(self) -> str:
         return self._model_name
 
+    supports_streaming = True
+
     def generate(
         self,
         messages: Sequence[LLMMessage],
         *,
         temperature: float = 0.1,
         max_tokens: int = 800,
+        on_token: Callable[[str], None] | None = None,
     ) -> LLMResponse:
         if not messages:
             raise LLMProviderError("Cannot call Anthropic with empty message list.")
@@ -567,13 +610,19 @@ class AnthropicLLMProvider:
             payload["system"] = "\n\n".join(system_parts)
 
         url = f"{self._base_url}/messages"
+        headers = {
+            "x-api-key": self._api_key,
+            "anthropic-version": "2023-06-01",
+        }
+        if on_token is not None:
+            payload["stream"] = True
+            with _open_response(url, payload, headers, self._timeout_seconds, self.provider_name) as response:
+                return read_completion(response, "anthropic", self.provider_name, self.model_name, on_token)
+
         data = _post_json(
             url=url,
             payload=payload,
-            headers={
-                "x-api-key": self._api_key,
-                "anthropic-version": "2023-06-01",
-            },
+            headers=headers,
             timeout_seconds=self._timeout_seconds,
             provider_name="anthropic",
         )

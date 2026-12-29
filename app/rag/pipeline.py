@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict
-from typing import Sequence
+from typing import Callable, Sequence
 
 from app.rag.citations import CitationValidator
 from app.rag.models import (
@@ -199,6 +199,7 @@ class RAGPipeline:
         *,
         session_id: str | None = None,
         config: RAGConfig | None = None,
+        on_token: Callable[[str], None] | None = None,
     ) -> RAGResponse:
         """Answer a developer question grounded strictly in repository code."""
         start_time = time.perf_counter()
@@ -297,10 +298,12 @@ class RAGPipeline:
             history=history_turns,
         )
 
+        stream = on_token is not None and getattr(self._llm_provider, "supports_streaming", False)
         llm_response = self._llm_provider.generate(
             messages,
             temperature=cfg.temperature,
             max_tokens=cfg.max_output_tokens,
+            **({"on_token": on_token} if stream else {}),
         )
 
         grounding = self._citation_validator.validate(

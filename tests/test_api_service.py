@@ -356,6 +356,31 @@ def test_live_fastapi_routes_with_test_client(tmp_path: Path):
         assert query_resp.json()["grounding"]["is_grounded"] is True
         assert query_resp.json()["key_source"] == "default"
 
+        # Streaming preserves the final validated payload and normal JSON clients.
+        class LiveProvider(StubLLM):
+            supports_streaming = True
+
+            def generate(self, messages, *, on_token, **kwargs):
+                response = super().generate(messages, **kwargs)
+                on_token(response.content[:5])
+                on_token(response.content[5:])
+                return response
+
+        with patch("app.api.service.create_llm_provider", return_value=LiveProvider()):
+            streamed = client.post(
+                f"/api/v1/repositories/{repo_id}/query",
+                headers={"X-LLM-API-Key": "dummy"},
+                json={"question": "How does verify_token work?", "stream": True},
+            )
+        assert streamed.headers["content-type"].startswith("application/x-ndjson")
+        events = [json.loads(line) for line in streamed.iter_lines() if line]
+        assert [e["type"] for e in events] == ["delta", "delta", "done"]
+        result = events[-1]["response"]
+        assert result["answer"] == "".join(e["text"] for e in events[:-1])
+        assert result["grounding"]["is_grounded"] and result["key_source"] == "user"
+        failure = client.post(f"/api/v1/repositories/{repo_id}/query", json={"stream": True})
+        assert failure.json()["type"] == "error"
+
         # Visitor-supplied LLM key headers route dynamically.
         with patch("app.api.service.create_llm_provider", return_value=StubLLM()):
             byok_resp = client.post(

@@ -4,7 +4,7 @@ import threading
 from dataclasses import asdict
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from app.analysis import DependencyAnalysisResult, DependencyAnalyzer
 from app.api.jobs import BackgroundJobManager
@@ -440,6 +440,7 @@ class RepolytixBackendService:
         llm_provider: str | None = None,
         llm_model: str | None = None,
         llm_base_url: str | None = None,
+        on_token: Callable[[str], None] | None = None,
     ) -> dict[str, Any]:
         record = self.get_repository(repository_id)
         if not record.indexed:
@@ -490,6 +491,7 @@ class RepolytixBackendService:
                 question,
                 session_id=session_id,
                 config=effective_cfg,
+                on_token=on_token,
             )
         payload = response.to_dict()
         payload["key_source"] = key_source

@@ -248,6 +248,8 @@ export function App() {
 
   const [chatByRepo, setChatByRepo] = useState<Record<string, ChatMessage[]>>({});
   const [question, setQuestion] = useState("");
+  const [chatDraft, setChatDraft] = useState<Record<string, string>>({});
+  const [summaryDraft, setSummaryDraft] = useState<Record<string, string>>({});
   const [asking, setAsking] = useRepositoryBusy(selectedId);
 
   const [summaryByRepo, setSummaryByRepo] = useState<Record<string, { text: string; receivedAt: number }>>({});
@@ -610,13 +612,17 @@ export function App() {
     try {
       const session = sessions.current.get(selectedId) ?? crypto.randomUUID();
       sessions.current.set(selectedId, session);
-      const resp = await api.queryRag(selectedId, clean, session, llmSettings);
+      let live = false;
+      const resp = await api.queryRag(selectedId, clean, session, llmSettings, (text) => {
+        live = true;
+        setChatDraft((prev) => ({ ...prev, [selectedId]: text }));
+      });
       const botMsg: ChatMessage = {
         id: `a-${Date.now()}`,
         role: "assistant",
         content: resp.answer,
         response: resp,
-        receivedAt: Date.now(),
+        receivedAt: live ? undefined : Date.now(),
       };
       setChatByRepo((prev) => ({
         ...prev,
@@ -633,6 +639,7 @@ export function App() {
         ],
       }));
     } finally {
+      setChatDraft((prev) => ({ ...prev, [selectedId]: "" }));
       setAsking(false);
     }
   }
@@ -642,18 +649,24 @@ export function App() {
     if (!llmReady) return openLlmModal();
     setGeneratingSummary(true);
     try {
+      let live = false;
       const resp = await api.queryRag(
         selectedId,
         "Provide a concise architectural summary covering the repository's purpose, main entry point, key modules, and important dependency patterns.",
         crypto.randomUUID(),
         llmSettings,
+        (text) => {
+          live = true;
+          setSummaryDraft((prev) => ({ ...prev, [selectedId]: text }));
+        },
       );
-      const summary = { text: resp.answer, receivedAt: Date.now() };
+      const summary = { text: resp.answer, receivedAt: live ? 0 : Date.now() };
       setSummaryByRepo((prev) => ({ ...prev, [selectedId]: summary }));
       notify("ok", "AI summary generated.");
     } catch (err) {
       notify("error", err instanceof Error ? err.message : "Could not generate AI summary");
     } finally {
+      setSummaryDraft((prev) => ({ ...prev, [selectedId]: "" }));
       setGeneratingSummary(false);
     }
   }
@@ -1251,8 +1264,8 @@ export function App() {
                 }}
                 inspect={jumpToRelationships}
                 code={jumpToCode}
-                summary={activeSummary?.text || null}
-                receivedAt={activeSummary?.receivedAt}
+                summary={summaryDraft[selectedRepo.repository_id] || activeSummary?.text || null}
+                receivedAt={summaryDraft[selectedRepo.repository_id] ? 0 : activeSummary?.receivedAt}
                 generate={() => void generateAiSummary()}
                 busy={generatingSummary}
                 ready={llmReady}
@@ -1310,6 +1323,7 @@ export function App() {
               <RagChatView
                 nodes={insights.internalNodes}
                 repoName={repoMeta?.name || selectedRepo.name}
+                draft={chatDraft[selectedRepo.repository_id]}
                 messages={activeMessages}
                 question={question}
                 asking={asking}
@@ -1332,8 +1346,8 @@ export function App() {
                 repo={selectedRepo}
                 graph={activeGraph}
                 insights={insights}
-                aiSummary={activeSummary?.text || null}
-                receivedAt={activeSummary?.receivedAt}
+                aiSummary={summaryDraft[selectedRepo.repository_id] || activeSummary?.text || null}
+                receivedAt={summaryDraft[selectedRepo.repository_id] ? 0 : activeSummary?.receivedAt}
                 generatingSummary={generatingSummary}
                 llmReady={llmReady}
                 onGenerateSummary={() => void generateAiSummary()}

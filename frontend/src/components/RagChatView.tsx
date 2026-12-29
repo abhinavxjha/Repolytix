@@ -1,5 +1,5 @@
 import { AnswerMarkdown } from "./AnswerMarkdown";
-import React, { useEffect, useRef } from "react";
+import React, { useRef } from "react";
 import { GraphNode, RAGResponse } from "../api";
 import { ArrowRightIcon, KeyIcon, SparkleIcon } from "./Icons";
 
@@ -21,6 +21,7 @@ const STARTER_PROMPTS = [
 interface Props {
   repoName: string;
   nodes: GraphNode[];
+  draft?: string;
   messages: ChatMessage[];
   question: string;
   asking: boolean;
@@ -37,6 +38,7 @@ export function RagChatView({
   repoName,
   nodes,
   messages,
+  draft,
   question,
   asking,
   llmReady,
@@ -49,10 +51,12 @@ export function RagChatView({
 }: Props) {
   const endRef = useRef<HTMLDivElement | null>(null);
 
-  useEffect(() => {
+  const follow = useRef(true);
+  React.useLayoutEffect(() => {
     const list = endRef.current?.parentElement;
-    if (list) list.scrollTop = list.scrollHeight;
-  }, [messages.length, asking]);
+    if (messages[messages.length - 1]?.role === "user" && asking && !draft) follow.current = true;
+    if (list && follow.current) list.scrollTop = list.scrollHeight;
+  }, [messages, asking, draft]);
 
   function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -83,7 +87,12 @@ export function RagChatView({
         )}
       </div>
 
-      <div className="chat-scroll">
+      <div
+        className="chat-scroll"
+        onScroll={({ currentTarget: list }) => {
+          follow.current = list.scrollHeight - list.clientHeight - list.scrollTop < 48;
+        }}
+      >
         {messages.length === 0 ? (
           <div className="chat-empty">
             <div className="hero-badge inline-badge">
@@ -165,7 +174,14 @@ export function RagChatView({
           ))
         )}
 
-        {asking && (
+        {asking && draft && (
+          <div className="chat-msg assistant">
+            <div className="chat-bubble">
+              <AnswerMarkdown text={draft} streaming nodes={nodes} onOpen={onOpenCitation} />
+            </div>
+          </div>
+        )}
+        {asking && !draft && (
           <div className="chat-msg assistant">
             <div className="chat-bubble typing-bubble">
               <span className="pulse-dot" /> Reading the repository…

@@ -199,3 +199,17 @@
     }
   }
 }
+
+.answer-live {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text-muted);
+  margin-right: auto;
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .live-answer [data-word] {
+    animation: word-in 0.16s ease-out;
+  }
+}
