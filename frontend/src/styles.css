@@ -450,6 +450,7 @@ code, .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo
 }
 
 .insight-list {
+  overflow-wrap: anywhere;
   margin: 0;
   padding-left: 18px;
   display: flex;
