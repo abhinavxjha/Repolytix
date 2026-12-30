@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from functools import lru_cache
 import hashlib
 import importlib
 import math
@@ -133,6 +134,8 @@ class LightweightHashingEmbeddingProvider:
 
         vectors: list[tuple[float, ...]] = []
         dim = self._dimension
+        # Reuse frequent character n-grams within this batch, never across repositories.
+        cached_hash = lru_cache(maxsize=16384)(_hash_feature)
         for text in texts:
             tokens = _tokenize_for_hashing(text)
             if not tokens:
@@ -153,7 +156,7 @@ class LightweightHashingEmbeddingProvider:
 
             acc = [0.0] * dim
             for (feature, weight), freq in counts.items():
-                bucket, sign = _hash_feature(feature, dim)
+                bucket, sign = cached_hash(feature, dim) if len(feature) <= 32 else _hash_feature(feature, dim)
                 acc[bucket] += sign * weight * (1.0 + math.log(freq))
 
             vectors.append(normalize_vector(acc) if normalize else tuple(acc))

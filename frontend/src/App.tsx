@@ -5,6 +5,7 @@ import { History, SlidersHorizontal, ArrowUpRight, FolderOpen, Shuffle, LoaderCi
 import React, { useEffect, useMemo, useState } from "react";
 import {
   api,
+  TransientApiError,
   computeRepoInsights,
   detectProviderFromKey,
   GraphPayload,
@@ -236,7 +237,8 @@ export function App() {
     setInputs((prev) => ({ ...prev, [addMode]: value }));
   }
   const [repoName, setRepoName] = useState("");
-  const [submitting, setSubmitting] = useState(false);
+  const [submission, setSubmission] = useState("");
+  const submitting = Boolean(submission);
   const [restarting, setRestarting] = useRepositoryBusy(selectedId);
   const [showRepoDrawer, setShowRepoDrawer] = useState(false);
 
@@ -498,30 +500,49 @@ export function App() {
       cleaned = cleaned.replace(/^"(.+)"$/, "$1");
       if (!cleaned.trim()) return notify("error", "Enter a folder path on the server.");
     }
-    setSubmitting(true);
+    setSubmission("Connecting");
+    setToast(null);
     try {
+      let res: Awaited<ReturnType<typeof api.submitRepository>>;
       if (addMode === "github") {
         const githubId = (url: string) => url.replace(/\.git$/i, "").toLowerCase();
-        const matches = (repo: RepositoryRecord) =>
-          repo.source_url && githubId(repo.source_url) === githubId(cleaned);
-        const known = repos.some(matches) && ((await refreshRepos()) ?? repos).find(matches);
-        if (known) {
-          setSelectedId(known.repository_id);
-          setShowRepoDrawer(false);
-          setScreen("workspace");
-          setTab("overview");
-          notify("info", "Opened the existing snapshot. Re-analyze to rebuild its index.");
-          return;
+        // Join the initial GET before issuing a cross-origin POST. A lost
+        // response can mean the server already accepted and started the job.
+        for (let attempt = 0; ; attempt++) {
+          if (attempt) {
+            setSubmission("Reconnecting");
+            await new Promise((resolve) => setTimeout(resolve, 2000 * attempt));
+          }
+          const current = await refreshRepos(attempt > 0);
+          if (!current) {
+            throw new Error(
+              navigator.onLine
+                ? "The analysis service is unavailable. Your link is still in the field. Retry shortly."
+                : "You appear to be offline. Reconnect and press Analyze again.",
+            );
+          }
+          const known = current.find((repo) => repo.source_url && githubId(repo.source_url) === githubId(cleaned));
+          if (known) {
+            setSelectedId(known.repository_id);
+            setShowRepoDrawer(false);
+            setScreen("workspace");
+            setTab("overview");
+            if (known.indexed) notify("info", "Opened the existing snapshot. Re-analyze to rebuild its index.");
+            return;
+          }
+          if (attempt === 3)
+            throw new Error("Could not confirm the analysis. Check Repositories before retrying.");
+          setSubmission("Cloning");
+          try {
+            res = await api.submitRepository(cleaned);
+            break;
+          } catch (err) {
+            if (!(err instanceof TransientApiError) || !navigator.onLine) throw err;
+          }
         }
+      } else {
+        res = await api.submitLocalRepository(cleaned, repoName.trim() || undefined);
       }
-      notify(
-        "info",
-        addMode === "github" ? "Validating & cloning repository..." : "Registering local repository...",
-      );
-      const res =
-        addMode === "github"
-          ? await api.submitRepository(cleaned)
-          : await api.submitLocalRepository(cleaned, repoName.trim() || undefined);
 
       setRepoInput("");
       setRepoName("");
@@ -556,7 +577,7 @@ export function App() {
       }
       notify("error", msg);
     } finally {
-      setSubmitting(false);
+      setSubmission("");
     }
   }
 
@@ -845,7 +866,7 @@ export function App() {
             />
           )}
           <button type="submit" className="primary-btn compact full" disabled={submitting}>
-            {submitting ? "Starting Analysis…" : "Analyze Repository"}
+            {submitting ? submission + "…" : "Analyze Repository"}
           </button>
         </form>
 
@@ -999,7 +1020,7 @@ export function App() {
               <button disabled={submitting} type="submit">
                 {submitting ? (
                   <>
-                    Starting <LoaderCircle className="spin" size={18} />
+                    {submission} <LoaderCircle className="spin" size={18} />
                   </>
                 ) : (
                   <>

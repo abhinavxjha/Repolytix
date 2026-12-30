@@ -241,11 +241,17 @@ def test_github_registration_invalid_url_and_lazy_fastapi_guard(tmp_path: Path):
             _create_sample_repo(dest)
             return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
-        with patch("app.ingestion.repository.subprocess.run", side_effect=fake_clone):
+        with patch("app.ingestion.repository.subprocess.run", side_effect=fake_clone) as clone:
             repo, job = service.register_github_repository(
                 "https://github.com/example/demo",
                 auto_index=True,
             )
+            # Simulate a lost 201 response and a second submission while indexing.
+            same, resumed = service.register_github_repository("https://github.com/example/demo.git")
+            assert same.repository_id == repo.repository_id
+            assert resumed is None or resumed.job_id == job.job_id
+            clone.assert_called_once()
+            assert len(service.list_jobs(repo.repository_id)) == 1
         assert job is not None
         service.wait_for_job(job.job_id)
         assert service.get_repository(repo.repository_id).indexed is True

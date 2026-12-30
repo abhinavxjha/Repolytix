@@ -14,6 +14,7 @@ from app.api.models import (
     BadRequestError,
     ConflictError,
     JobRecord,
+    JobStatus,
     NotFoundError,
     RepositoryRecord,
 )
@@ -86,6 +87,9 @@ class RepolytixBackendService:
 
         self._lock = threading.RLock()
         self._index_lock = threading.Lock()
+        # Serialize competing submissions for the same GitHub URL without
+        # holding the repository list lock during network I/O.
+        self._registration_locks = [threading.Lock() for _ in range(64)]
         self._repositories: dict[str, RepositoryRecord] = {}
         self._coverage = {}
         self._dependency_results: dict[str, DependencyAnalysisResult] = {}
@@ -161,19 +165,28 @@ class RepolytixBackendService:
         """Validate and clone a GitHub URL, optionally queuing indexing."""
         try:
             normalized = self._repo_manager.validate_url(url)
-            cloned_path = self._repo_manager.stored_snapshot(normalized)
-            if cloned_path is None:
-                cloned_path = self._repo_manager.clone(normalized, local=local)
+            key = normalized.casefold()
+            with self._registration_locks[hash(key) % len(self._registration_locks)]:
+                existing = next((r for r in self.list_repositories()
+                                 if r.source_url and r.source_url.casefold() == key), None)
+                if existing:
+                    jobs = self.list_jobs(repository_id=existing.repository_id)
+                    active = next((job for job in reversed(jobs)
+                                   if job.status in (JobStatus.QUEUED, JobStatus.RUNNING)), None)
+                    return self.get_repository(existing.repository_id), active
+
+                cloned_path = self._repo_manager.stored_snapshot(normalized)
+                if cloned_path is None:
+                    cloned_path = self._repo_manager.clone(normalized, local=local)
+                record = self._create_repository_record(
+                    name=cloned_path.name,
+                    source_url=normalized,
+                    local_path=cloned_path,
+                )
+                job = self.start_indexing(record.repository_id) if auto_index else None
+                return record, job
         except RepositoryError as exc:
             raise BadRequestError(str(exc)) from exc
-
-        record = self._create_repository_record(
-            name=cloned_path.name,
-            source_url=normalized,
-            local_path=cloned_path,
-        )
-        job = self.start_indexing(record.repository_id) if auto_index else None
-        return record, job
 
     def register_local_repository(
         self,
@@ -309,7 +322,9 @@ class RepolytixBackendService:
                 chunking_result=chunk_result,
                 repository_root=repo_path,
                 full_rebuild=full_rebuild,
+                progress=progress,
             )
+            progress("Building the keyword search index")
             self._retrieval_engine.register_repository(
                 record.repository_id,
                 chunk_result.chunks,

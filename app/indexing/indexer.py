@@ -4,7 +4,7 @@ import hashlib
 import re
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Mapping, Sequence
+from typing import Callable, Mapping, Sequence
 
 from app.analysis.models import DependencyAnalysisResult
 from app.chunking.chunker import SemanticCodeChunker
@@ -97,6 +97,7 @@ class RepositoryIndexer:
         chunking_result: ChunkingResult,
         repository_root: str | Path | None = None,
         full_rebuild: bool = False,
+        progress: Callable[[str], None] | None = None,
     ) -> IndexingResult:
         """Incrementally index pre-computed chunks for an isolated repository."""
         if not isinstance(repository_id, str) or not repository_id.strip():
@@ -112,6 +113,7 @@ class RepositoryIndexer:
             repository_root=root_str,
             chunks=chunking_result.chunks,
             full_rebuild=full_rebuild,
+            progress=progress,
         )
 
     def index_chunks(
@@ -120,6 +122,7 @@ class RepositoryIndexer:
         repository_root: str,
         chunks: Sequence[CodeChunk],
         full_rebuild: bool = False,
+        progress: Callable[[str], None] | None = None,
     ) -> IndexingResult:
         """
         Compute an incremental diff against stored SQLite metadata, embed only
@@ -195,6 +198,8 @@ class RepositoryIndexer:
                 )
 
             self._vector_store.upsert(repo_id, vector_records)
+            if progress:
+                progress(f"Indexed {start + len(batch):,} of {len(to_embed_chunks):,} changed passages")
 
         if not rebuild and diff.deleted_chunk_ids:
             self._vector_store.delete_ids(repo_id, diff.deleted_chunk_ids)

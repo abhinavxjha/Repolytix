@@ -233,7 +233,7 @@ function buildHeaders(llm?: UserLLMSettings | null): HeadersInit {
   return headers;
 }
 
-class TransientApiError extends Error {}
+export class TransientApiError extends Error {}
 
 async function request(path: string, options: RequestInit): Promise<Response> {
   let res: Response;
@@ -254,10 +254,10 @@ async function request(path: string, options: RequestInit): Promise<Response> {
     if (e instanceof DOMException && e.name === "TimeoutError") {
       throw new TransientApiError("Request timed out. Check Repositories before retrying an analysis.");
     }
-    throw new TransientApiError("Could not reach the Repolytix API. Check your connection and try again.");
+    throw new TransientApiError("The analysis service did not respond. Please retry shortly.");
   }
   if (!res.ok) {
-    if ([502, 503, 504].includes(res.status) && !options.method) {
+    if ([502, 503, 504].includes(res.status) && (!options.method || path === "/api/v1/repositories")) {
       throw new TransientApiError("The analysis service is temporarily unavailable.");
     }
     const body = await res.json().catch(() => null);
@@ -305,17 +305,21 @@ export const api = {
   getLLMProviders: () => requestJson<LLMProvidersPayload>("/api/v1/llm/providers", {}),
 
   async listRepositories() {
-    // A plain GET avoids an extra CORS preflight while the hosted API starts.
+    // A simple GET can wake a sleeping host before the browser sends a POST preflight.
     const load = (timeout: number) =>
       requestJson<{ repositories: RepositoryRecord[]; active_jobs?: JobRecord[] }>("/api/v1/repositories", {
         signal: AbortSignal.timeout(timeout),
       });
-    try {
-      return await load(20000);
-    } catch (error) {
-      if (!(error instanceof TransientApiError) || !navigator.onLine) throw error;
-      await new Promise((resolve) => setTimeout(resolve, 1500));
-      return load(60000);
+    const deadline = Date.now() + 90000;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await load(Math.max(1, Math.min(30000, deadline - Date.now())));
+      } catch (error) {
+        const delay = Math.min(8000, 1500 * 2 ** attempt);
+        if (!(error instanceof TransientApiError) || !navigator.onLine || Date.now() + delay >= deadline)
+          throw error;
+        await new Promise((resolve) => setTimeout(resolve, delay));
+      }
     }
   },
 
