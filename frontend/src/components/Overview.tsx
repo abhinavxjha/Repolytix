@@ -78,7 +78,7 @@ export function Overview({
     {
       title: "Health score",
       value: info.healthScore === null ? "N/A" : info.healthScore + "/100",
-      meta: info.healthLabel,
+      meta: info.healthLabel + (info.coveragePercent ? " · " + info.coveragePercent + " coverage" : ""),
       Icon: Activity,
       view: "report",
     },
@@ -101,16 +101,23 @@ export function Overview({
       {scope && (
         <details className="glass-panel scope">
           <summary>
-            Analysis coverage · {scope.analyzed} files checked for imports · {scope.files.length - scope.indexed}{" "}
-            skipped
+            Analysis coverage {info.coveragePercent} · {scope.analyzed} of {scope.source_count} source files
+            checked for imports · {scope.files.length - scope.indexed} skipped during indexing
           </summary>
           <p>
             Search and Ask AI use indexed text. The graph uses detected static imports. Dynamic imports, aliases
             and build rules may be missed.
           </p>
           <p>{info.languages.map((l) => l.name + " (" + l.count + ")").join(" · ")}</p>
+          {info.healthScore !== null && scope.analyzed < scope.source_count && (
+            <p>The score reflects only the source files checked for imports.</p>
+          )}
           {info.healthScore === null && (
-            <p>The health score requires import checks for all detected source files.</p>
+            <p>
+              {scope.source_count
+                ? "Health is unavailable because no source files could be checked for imports."
+                : "No source files were detected."}
+            </p>
           )}
           {Object.entries(
             scope.files.reduce<Record<string, number>>((reasons, file) => {

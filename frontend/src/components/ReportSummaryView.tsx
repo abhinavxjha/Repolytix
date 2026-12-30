@@ -98,6 +98,7 @@ export function ReportSummaryView({
             >
               {insights.healthLabel}
             </span>
+            {insights.coveragePercent && <span className="muted small">{insights.coveragePercent} coverage</span>}
           </div>
         </header>
 

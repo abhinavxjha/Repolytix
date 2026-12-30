@@ -1,3 +1,4 @@
+import { sourceCoverage } from "./coverage";
 import { cycleMarkdown } from "./cycles";
 export interface RepositoryRecord {
   repository_id: string;
@@ -503,8 +504,9 @@ export interface RepoInsights {
   languages: Array<{ name: string; count: number; pct: number }>;
   hotspots: ModuleHotspot[];
   fileNodes: GraphNode[];
+  coveragePercent: string | null;
   healthScore: number | null;
-  healthLabel: "Partial coverage" | "Healthy" | "Moderate" | "Needs Attention";
+  healthLabel: "Insufficient data" | "Healthy" | "Moderate" | "Needs Attention";
   complexityLabel: "Low" | "Moderate" | "High";
   avgFanOut: number;
   insights: string[];
@@ -536,8 +538,9 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
       languages: [],
       hotspots: [],
       fileNodes: [],
+      coveragePercent: null,
       healthScore: null,
-      healthLabel: "Partial coverage",
+      healthLabel: "Insufficient data",
       complexityLabel: "Low",
       avgFanOut: 0,
       insights: [],
@@ -635,18 +638,13 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
   const unresolvedPenalty = Math.min(30, Math.round((unresolved / totalImports) * 100));
   const selfPenalty = Math.min(15, selfCount * 5);
   const couplingPenalty = avgFanOut > 6 ? 12 : avgFanOut > 4 ? 6 : 0;
-  const incomplete = coverage
-    ? !coverage.analyzed ||
-      coverage.analyzed < coverage.source_count ||
-      coverage.files.some((f) => f.source && !f.analyzed)
-    : !internalNodes.length;
-  const healthScore = incomplete
-    ? null
-    : Math.max(15, 100 - cyclePenalty - unresolvedPenalty - selfPenalty - couplingPenalty);
+  const { checked, percentage: coveragePercent } = sourceCoverage(data, internalNodes.length);
+  const healthScore =
+    checked === 0 ? null : Math.max(15, 100 - cyclePenalty - unresolvedPenalty - selfPenalty - couplingPenalty);
 
   const healthLabel =
     healthScore === null
-      ? "Partial coverage"
+      ? "Insufficient data"
       : healthScore >= 80
         ? "Healthy"
         : healthScore >= 55
@@ -660,18 +658,19 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
         : "Low";
 
   const insights: string[] = [];
-  if (coverage)
-    insights.push(
-      coverage.indexed +
-        " of " +
-        coverage.files.length +
-        " files indexed. Static import checks cover " +
-        coverage.analyzed +
-        " files. " +
-        (incomplete
-          ? "Health score withheld because source coverage is incomplete."
-          : "Checks reflect detected imports only."),
-    );
+  if (coverage) {
+    const detail =
+      coverage.source_count === 0
+        ? "No source files were detected."
+        : !checked
+          ? "No source files could be checked for imports."
+          : "Health reflects only the " +
+            checked +
+            " of " +
+            coverage.source_count +
+            " source files checked for imports.";
+    insights.push(coverage.indexed + " of " + coverage.files.length + " files indexed. " + detail);
+  }
   if (hotspots.length > 0 && hotspots[0].score > 0) {
     insights.push(
       `Core hub module is ${hotspots[0].nodeId} (${hotspots[0].incoming} incoming, ${hotspots[0].outgoing} outgoing edges).`,
@@ -681,7 +680,7 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
     insights.push(
       `${cycles} circular dependency group${cycles === 1 ? "" : "s"} detected. Review the example loops below to see which imports connect the modules.`,
     );
-  } else if (!incomplete) {
+  } else if (healthScore !== null) {
     insights.push("No cycles found in detected internal imports.");
   }
   if (unresolved > 0) {
@@ -704,6 +703,7 @@ export function computeRepoInsights(data: GraphPayload | null): RepoInsights {
     folderCount: folders.size,
     languages,
     hotspots,
+    coveragePercent,
     healthScore,
     healthLabel,
     complexityLabel,
@@ -727,6 +727,7 @@ export function buildMarkdownReport(
     `- **Branch:** ${meta.branch}`,
     `- **Generated:** ${new Date().toISOString()}`,
     `- **Health Score:** ${insights.healthScore === null ? "N/A" : insights.healthScore + "/100"} (${insights.healthLabel})`,
+    `- **Analysis coverage:** ${insights.coveragePercent ?? (graph?.coverage ? "No source files" : "Unknown")}`,
     `- **Structural Complexity:** ${insights.complexityLabel} (avg fan-out: ${insights.avgFanOut})`,
     "",
     "## Metrics",
